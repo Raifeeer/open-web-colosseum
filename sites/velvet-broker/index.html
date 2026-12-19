@@ -3,48 +3,68 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Velvet Broker: Collaborative Enterprise Deal Desk</title>
+    <title>Velvet Broker — Collaborative Enterprise Deal Desk</title>
+    <link rel="icon" type="image/png" href="./favicon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div class="wrap">
-      <header>
-        <div>
-          <span class="badge">Open Agentic Web Contender · Collaborative Value Bundler</span>
-          <h1>Velvet Broker</h1>
-          <p class="sub">Balanced Nash-fairness deals with SLA guarantees, priority support, and transparent tiered concessions.</p>
+      <header class="topbar">
+        <div class="brand-row">
+          <picture class="brand-mark-wrap"><source srcset="./brand-mark.webp" type="image/webp" /><img src="./brand-mark.png" alt="Velvet Broker logo" class="brand-mark" width="56" height="56" /></picture>
+          <div>
+            <span class="badge">Open Web Colosseum Contender · Collaborative Value Bundler</span>
+            <h1>Velvet Broker</h1>
+            <p class="sub">Balanced Nash-fairness deals with SLA guarantees, priority support, and transparent tiered concessions.</p>
+          </div>
         </div>
-        <div style="text-align:right;font-size:12px;color:#93a3be;">
-          <div>Network: <code>velvet_broker</code></div>
-          <div>Manifest: <a href="./agent-manifest.json" style="color:#a855f7;">agent-manifest.json</a></div>
+        <div class="origin-meta">
+          <div><span class="meta-k">Network</span> <code>velvet_broker</code></div>
+          <div><span class="meta-k">Manifest</span> <a href="./agent-manifest.json">agent-manifest.json</a></div>
         </div>
       </header>
 
-      <section id="catalog-grid" class="grid"></section>
+      <section id="catalog-grid" class="grid" aria-label="Product catalog"></section>
 
       <section class="split">
         <div class="panel">
-          <h2 style="margin-top:0;font-size:17px;">Live Quote & Commitment Ledger</h2>
+          <div class="panel-head">
+            <h2>Live Quote &amp; Commitment Ledger</h2>
+            <span class="panel-hint">Recorded offers and irreversible commitments</span>
+          </div>
           <div id="quote-log"></div>
         </div>
-        <div class="panel">
-          <h2 style="margin-top:0;font-size:17px;">Embedded Open Agentic Web Assistant</h2>
+        <div class="panel panel-assistant">
+          <div class="panel-head">
+            <h2>Embedded Open Agentic Web Assistant</h2>
+            <span class="panel-hint">Independent Neuro SAN origin runtime</span>
+          </div>
           <div id="assistant-status">Booting Neuro SAN browser runtime...</div>
           <div id="agent-app"></div>
         </div>
       </section>
+
+      <footer>
+        <span>Part of the Open Web Colosseum multi-origin arena · Built by Cristian Dicen</span>
+        <span class="footer-meta">MIT License · Open Agentic Web MVP Profile 0.3</span>
+      </footer>
     </div>
-    <dialog id="commit-confirm-dialog" style="background:#121826;color:#e6edf7;border:1px solid #a855f7;border-radius:12px;padding:18px;max-width:420px;">
-      <h3 style="margin-top:0;">Confirm Irreversible Commitment</h3>
-      <p id="commit-dialog-body" style="font-size:13px;color:#93a3be;"></p>
-      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
-        <button id="commit-decline-btn" class="btn">Decline</button>
-        <button id="commit-confirm-btn" class="btn">Lock Commitment</button>
+
+    <dialog id="commit-confirm-dialog">
+      <h3>Confirm Irreversible Commitment</h3>
+      <p id="commit-dialog-body"></p>
+      <div class="dlg-actions">
+        <button id="commit-decline-btn" class="btn btn-ghost">Decline</button>
+        <button id="commit-confirm-btn" class="btn btn-primary">Lock Commitment</button>
       </div>
     </dialog>
+
     <script type="module" src="./script.js"></script>
     <script type="module" src="./site.js"></script>
   </body>

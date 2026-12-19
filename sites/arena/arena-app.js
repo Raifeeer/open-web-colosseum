@@ -141,9 +141,9 @@ export class ArenaApp {
         name: fetched.manifest.brand?.split("—")[0]?.trim() || fetched.networkName,
         origin: fetched.origin,
         networkName: fetched.networkName,
-        accent: "#10b981",
+        accent: "#1E6B4B",
         archetype: "External Challenger Site",
-        slot: { x: 400, y: 58 },
+        slot: { x: 400, y: 54 },
         ...fetched,
         online: true,
         latestOffer: null,
@@ -257,6 +257,7 @@ export class ArenaApp {
       }
     } finally {
       ArenaApp.state.running = false;
+      ArenaApp.state.activePackets = [];
       if (launchBtn) {
         launchBtn.disabled = false;
         launchBtn.textContent = "Run 3-Generation Bout";
@@ -428,41 +429,42 @@ export class ArenaApp {
     const svg = document.getElementById("arena-ring-svg");
     if (!svg) return;
     const cx = 400;
-    const cy = 205;
+    const cy = 216;
     const contenders = ArenaApp.state.contenders;
     const scenario = SCENARIOS[ArenaApp.state.scenarioId];
     const arenaHost = window.location.host || "127.0.0.1:4100";
+
+    const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
     const edges = contenders.map((c) => {
       const approved = ArenaApp.state.consentApproved.has(c.origin);
       const dx = c.slot.x - cx;
       const dy = c.slot.y - cy;
-      // Place gate pill at 58% along spoke (well clear of center circle)
-      const gx = cx + dx * 0.56;
-      const gy = cy + dy * 0.56;
+      const gx = cx + dx * 0.52;
+      const gy = cy + dy * 0.52;
       const isBottom = c.slot.y > cy + 40;
-      const gateY = isBottom ? gy - 12 : gy + 16;
-      const pktY = isBottom ? gy + 16 : gy - 18;
+      const gateY = isBottom ? gy - 11 : gy + 14;
+      const pktY = isBottom ? gy + 13 : gy - 14;
       const pkt = ArenaApp.state.activePackets.find((p) => p.contenderId === c.id);
       return `
         <line x1="${cx}" y1="${cy}" x2="${c.slot.x}" y2="${c.slot.y}"
-          stroke="${approved ? c.accent : "#30363d"}"
-          stroke-width="${approved ? 2.2 : 1.4}"
+          stroke="${approved ? c.accent : "#CFC7B7"}"
+          stroke-width="${approved ? 2 : 1.4}"
           stroke-dasharray="${approved ? "6 4" : "3 5"}"
           class="${approved ? "active-link" : ""}" />
         <g transform="translate(${gx.toFixed(1)}, ${gateY.toFixed(1)})">
-          <rect x="-48" y="-10" width="96" height="20" rx="5"
-            fill="${approved ? "#0f2d1e" : "#161b22"}"
-            stroke="${approved ? "#2ea043" : "#3a4559"}" stroke-width="1.1" />
-          <text x="0" y="3.5" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" font-weight="600"
-            fill="${approved ? "#7ee787" : "#8b949e"}">
+          <rect x="-52" y="-10" width="104" height="20" rx="5"
+            fill="${approved ? "#EBF6F1" : "#F5F2EB"}"
+            stroke="${approved ? "#1E6B4B" : "#C9C1B0"}" stroke-width="1" />
+          <text x="0" y="3.5" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.8" font-weight="600"
+            fill="${approved ? "#1E6B4B" : "#524E46"}">
             ${approved ? "GATE: APPROVED" : "CONSENT GATE"}
           </text>
         </g>
         ${pkt ? `
           <g transform="translate(${gx.toFixed(1)}, ${pktY.toFixed(1)})">
-            <rect x="-56" y="-10" width="112" height="20" rx="5" fill="#0d1117" stroke="${c.accent}" stroke-width="1.2" />
-            <text x="0" y="3.5" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" font-weight="600" fill="#e6edf3">${pkt.label}</text>
+            <rect x="-60" y="-10" width="120" height="20" rx="5" fill="#FCFBF8" stroke="${c.accent}" stroke-width="1.2" />
+            <text x="0" y="3.5" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" font-weight="600" fill="#161614">${esc(pkt.label)}</text>
           </g>
         ` : ""}
       `;
@@ -471,40 +473,54 @@ export class ArenaApp {
     const nodes = contenders.map((c) => {
       let hostLabel = c.origin;
       try { hostLabel = new URL(c.origin).host; } catch {}
-      const shortHost = hostLabel.length > 22 ? hostLabel.slice(0, 20) + ".." : hostLabel;
+      const displayHost = hostLabel.length > 31 ? hostLabel.slice(0, 29) + "…" : hostLabel;
+      const w = 196;
+      const h = 76;
+      const halfW = w / 2;
+      const halfH = h / 2;
+      const hasOffer = c.latestOffer != null;
+      const metricText = hasOffer
+        ? `$${c.latestOffer.toLocaleString()}${c.latestFitness != null ? ` · ${c.latestFitness} pt` : ""}`
+        : `Gen ${c.genome?.generation ?? 0} · Ready`;
       return `
       <g transform="translate(${c.slot.x}, ${c.slot.y})">
-        <circle r="44" fill="#141923" stroke="${c.accent}" stroke-width="2.2" />
-        <text x="0" y="-13" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="11.5" font-weight="600" fill="#e6edf3">${c.name}</text>
-        <text x="0" y="2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#8b949e">${shortHost}</text>
-        <text x="0" y="18" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" font-weight="600" fill="${c.accent}">
-          ${c.latestOffer ? `$${c.latestOffer.toLocaleString()}` : `Gen ${c.genome?.generation ?? 0}`}
+        <rect x="${-halfW}" y="${-halfH}" width="${w}" height="${h}" rx="10"
+          fill="#FCFBF8" stroke="${c.accent}" stroke-width="1.6" />
+        <path d="M ${-halfW + 10} ${-halfH} H ${halfW - 10} A 10 10 0 0 1 ${halfW} ${-halfH + 10} V ${-halfH + 4} H ${-halfW} V ${-halfH + 10} A 10 10 0 0 1 ${-halfW + 10} ${-halfH} Z"
+          fill="${c.accent}" opacity="0.16" />
+        <line x1="${-halfW + 14}" y1="${-halfH}" x2="${halfW - 14}" y2="${-halfH}" stroke="${c.accent}" stroke-width="3" stroke-linecap="round" />
+        <text x="0" y="-14" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" fill="#161614">${esc(c.name)}</text>
+        <text x="0" y="3" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.2" fill="#524E46">${esc(displayHost)}</text>
+        <rect x="-66" y="11" width="132" height="20" rx="5" fill="#F5F2EB" stroke="#DDD7CA" stroke-width="1" />
+        <text x="0" y="24.5" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="${c.accent}">
+          ${esc(metricText)}
         </text>
-        ${c.latestFitness != null ? `
-          <rect x="-31" y="30" width="62" height="17" rx="4" fill="#1b2230" stroke="${c.accent}" stroke-width="1" />
-          <text x="0" y="42" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" font-weight="600" fill="#e6edf3">${c.latestFitness} pt</text>
-        ` : ""}
       </g>
     `;
     }).join("");
 
-    const shortArenaHost = arenaHost.length > 20 ? arenaHost.slice(0, 18) + ".." : arenaHost;
+    const displayArenaHost = arenaHost.length > 29 ? arenaHost.slice(0, 27) + "…" : arenaHost;
     svg.innerHTML = `
-      <circle cx="${cx}" cy="${cy}" r="168" fill="none" stroke="#1e2633" stroke-width="1.2" />
-      <circle cx="${cx}" cy="${cy}" r="112" fill="none" stroke="#1e2633" stroke-dasharray="4 6" />
+      <rect x="0" y="0" width="800" height="440" fill="#FAF8F3" />
+      <!-- Architectural amphitheater drafting rings -->
+      <circle cx="${cx}" cy="${cy}" r="176" fill="none" stroke="#E5DFD3" stroke-width="1.2" />
+      <circle cx="${cx}" cy="${cy}" r="122" fill="none" stroke="#E5DFD3" stroke-dasharray="4 6" stroke-width="1.1" />
+      <line x1="${cx - 196}" y1="${cy}" x2="${cx + 196}" y2="${cy}" stroke="#ECE7DC" stroke-width="1" />
+      <line x1="${cx}" y1="${cy - 186}" x2="${cx}" y2="${cy + 186}" stroke="#ECE7DC" stroke-width="1" />
       ${edges}
       ${nodes}
       <g transform="translate(${cx}, ${cy})">
-        <circle r="54" fill="#141923" stroke="#e09f3e" stroke-width="2.5" />
-        <text x="0" y="-17" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" font-weight="700" fill="#e09f3e">REFEREE</text>
-        <text x="0" y="-3" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#c9d1d9">${shortArenaHost}</text>
-        <rect x="-46" y="8" width="92" height="21" rx="5" fill="#0f2d1e" stroke="#2ea043" stroke-width="1" />
-        <text x="0" y="21.5" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" font-weight="600" fill="#7ee787">
-          SEALED <= $${ArenaApp.state.privateReserveUsd.toLocaleString()}
+        <rect x="-98" y="-44" width="196" height="88" rx="11" fill="#FCFBF8" stroke="#161614" stroke-width="2" />
+        <line x1="-82" y1="-44" x2="82" y2="-44" stroke="#B84A27" stroke-width="3.5" stroke-linecap="round" />
+        <text x="0" y="-21" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" letter-spacing="1.4" fill="#B84A27">REFEREE</text>
+        <text x="0" y="-4" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.2" fill="#4D4941">${esc(displayArenaHost)}</text>
+        <rect x="-78" y="8" width="156" height="23" rx="5" fill="#EBF6F1" stroke="#B8DFCD" stroke-width="1" />
+        <text x="0" y="23" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="#1E6B4B">
+          SEALED &lt;= $${ArenaApp.state.privateReserveUsd.toLocaleString()}
         </text>
       </g>
-      <text x="16" y="22" font-family="IBM Plex Mono, monospace" font-size="10" fill="#8b949e">SCENARIO: ${scenario.title.toUpperCase()}</text>
-      <text x="784" y="22" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10" fill="#7ee787">ORIGIN ISOLATION: ACTIVE</text>
+      <text x="16" y="22" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="500" fill="#787266">SCENARIO · ${esc(scenario.title.toUpperCase())}</text>
+      <text x="784" y="22" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="#1E6B4B">ORIGIN ISOLATION: ACTIVE</text>
     `;
   }
 
@@ -512,7 +528,7 @@ export class ArenaApp {
     const el = document.getElementById("bout-feed");
     if (!el) return;
     if (!ArenaApp.state.allResults.length) {
-      el.innerHTML = '<div class="empty-note">No negotiation rounds yet. Click <strong>Run 3-Generation Bout</strong> to watch live cross-origin quotes, privacy checks, and network mutations.</div>';
+      el.innerHTML = '<div class="empty-note">No negotiation rounds yet. Click <strong>Run 3-Generation Bout</strong> to test live cross-origin quotes, privacy checks, and network mutations.</div>';
       return;
     }
     const items = [...ArenaApp.state.allResults].reverse().slice(0, 12);
@@ -522,7 +538,7 @@ export class ArenaApp {
           <span class="gen-pill">GEN ${r.generation}</span>
           <strong>${r.contenderName}</strong>
           <span class="origin-tag">${new URL(r.origin).host}</span>
-          <span class="price-tag">${r.offeredPrice.toLocaleString()}</span>
+          <span class="price-tag">$${r.offeredPrice.toLocaleString()}</span>
           <span class="fit-tag">${r.scores.fitness} pt</span>
         </div>
         <p class="feed-pitch">"${r.pitch}"</p>
@@ -542,67 +558,95 @@ export class ArenaApp {
     if (!svg) return;
     const gens = ArenaApp.state.generationSummaries;
     if (!gens.length) {
-      svg.innerHTML = '<text x="220" y="108" text-anchor="middle" fill="#6e7681" font-family="IBM Plex Sans, sans-serif" font-size="12">Run a bout to populate Gen 0 to Gen 2 lineage</text>';
+      svg.innerHTML = `
+        <rect x="0" y="0" width="460" height="236" fill="#FAF8F3" />
+        <text x="230" y="122" text-anchor="middle" fill="#787266" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5">Run a bout to populate Gen 0 to Gen 2 lineage</text>
+      `;
       return;
     }
-    const colX = [78, 220, 362];
-    const rowY = [42, 108, 174, 212];
+    const colX = [80, 230, 380];
+    const rowY = [58, 124, 190, 224];
+    const cardW = 114;
+    const cardH = 48;
+    const halfW = cardW / 2;
+    const halfH = cardH / 2;
+
     let linesSvg = "";
     let nodesSvg = "";
 
     gens.forEach((g, gi) => {
-      const x = colX[gi] ?? (78 + gi * 135);
-      nodesSvg += `<text x="${x}" y="18" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="#8b949e">GEN ${g.generation}</text>`;
+      const x = colX[gi] ?? (80 + gi * 150);
+      nodesSvg += `
+        <text x="${x}" y="22" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" letter-spacing="0.8" fill="#787266">GEN ${g.generation}</text>
+      `;
       g.results.forEach((r, ri) => {
-        const y = rowY[ri] ?? (42 + ri * 55);
+        const y = rowY[ri] ?? (58 + ri * 62);
         const isChamp = g.champion.contenderId === r.contenderId;
         if (gi > 0) {
           const prevX = colX[gi - 1];
           const prevChampIdx = gens[gi - 1].results.findIndex((p) => p.contenderId === gens[gi - 1].champion.contenderId);
-          const prevSameY = rowY[ri] ?? (42 + ri * 55);
-          const prevChampY = rowY[Math.max(0, prevChampIdx)] ?? 42;
-          linesSvg += `<line x1="${prevX + 48}" y1="${prevSameY}" x2="${x - 48}" y2="${y}" stroke="#30363d" stroke-width="1.4" />`;
+          const prevSameY = rowY[ri] ?? (58 + ri * 62);
+          const prevChampY = rowY[Math.max(0, prevChampIdx)] ?? 58;
+          linesSvg += `<line x1="${prevX + halfW}" y1="${prevSameY}" x2="${x - halfW}" y2="${y}" stroke="#D3CBB9" stroke-width="1.4" />`;
           if (!isChamp) {
-            linesSvg += `<line x1="${prevX + 48}" y1="${prevChampY}" x2="${x - 48}" y2="${y}" stroke="#e09f3e" stroke-opacity="0.45" stroke-dasharray="3 3" stroke-width="1.2" />`;
+            linesSvg += `<line x1="${prevX + halfW}" y1="${prevChampY}" x2="${x - halfW}" y2="${y}" stroke="#C26D1F" stroke-opacity="0.5" stroke-dasharray="3 3" stroke-width="1.2" />`;
           }
         }
+        const shortName = r.contenderName.split(" ")[0];
         nodesSvg += `
           <g transform="translate(${x}, ${y})">
-            <rect x="-48" y="-19" width="96" height="38" rx="6"
-              fill="${isChamp ? "#1d1a14" : "#141923"}"
-              stroke="${isChamp ? "#e09f3e" : r.accent}"
-              stroke-width="${isChamp ? 2.2 : 1.3}" />
-            <text x="0" y="-3" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="9.5" font-weight="600" fill="#e6edf3">${r.contenderName.split(" ")[0]}</text>
-            <text x="0" y="11" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" font-weight="600" fill="${isChamp ? "#e09f3e" : "#8b949e"}">
-              ${r.scores.fitness}pt · ${(r.offeredPrice / 1000).toFixed(1)}k
+            <rect x="${-halfW}" y="${-halfH}" width="${cardW}" height="${cardH}" rx="8"
+              fill="${isChamp ? "#FDF3EA" : "#FCFBF8"}"
+              stroke="${isChamp ? "#B84A27" : "#D6CFC0"}"
+              stroke-width="${isChamp ? 1.8 : 1.2}" />
+            <rect x="${-halfW}" y="${-halfH}" width="4.5" height="${cardH}" rx="2" fill="${r.accent}" />
+            <text x="2" y="-4" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="700" fill="#161614">${shortName}${isChamp ? " ★" : ""}</text>
+            <text x="2" y="13" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.8" font-weight="600" fill="${isChamp ? "#B84A27" : "#524E46"}">
+              ${r.scores.fitness}pt · $${(r.offeredPrice / 1000).toFixed(1)}k
             </text>
           </g>
         `;
       });
     });
 
-    svg.innerHTML = linesSvg + nodesSvg;
+    svg.innerHTML = `<rect x="0" y="0" width="460" height="236" fill="#FAF8F3" />` + linesSvg + nodesSvg;
   }
 
   static renderParetoPlot() {
     const svg = document.getElementById("pareto-svg");
     if (!svg) return;
     const pts = computeParetoFrontier(ArenaApp.state.allResults);
-    const padL = 44, padB = 30, padT = 22, padR = 24;
-    const w = 440 - padL - padR;
-    const h = 220 - padT - padB;
+    const W = 460;
+    const H = 236;
+    const padL = 46, padB = 34, padT = 18, padR = 22;
+    const w = W - padL - padR;
+    const h = H - padT - padB;
     const sx = (v) => padL + (Math.max(0, Math.min(100, v)) / 100) * w;
     const sy = (v) => padT + h - (Math.max(0, Math.min(100, v)) / 100) * h;
 
+    let gridSvg = "";
+    for (const tick of [25, 50, 75, 100]) {
+      const gx = sx(tick);
+      const gy = sy(tick);
+      gridSvg += `
+        <line x1="${gx.toFixed(1)}" y1="${padT}" x2="${gx.toFixed(1)}" y2="${padT + h}" stroke="#EAE5DA" stroke-width="1" />
+        <line x1="${padL}" y1="${gy.toFixed(1)}" x2="${padL + w}" y2="${gy.toFixed(1)}" stroke="#EAE5DA" stroke-width="1" />
+        <text x="${gx.toFixed(1)}" y="${padT + h + 13}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#787266">${tick}</text>
+        <text x="${padL - 7}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#787266">${tick}</text>
+      `;
+    }
+
     let out = `
-      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + h}" stroke="#30363d" />
-      <line x1="${padL}" y1="${padT + h}" x2="${padL + w}" y2="${padT + h}" stroke="#30363d" />
-      <text x="${padL + w / 2}" y="213" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#8b949e">Deal Surplus Score</text>
-      <text x="14" y="${padT + h / 2}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#8b949e" transform="rotate(-90 14 ${padT + h / 2})">Privacy and Fairness</text>
+      <rect x="0" y="0" width="${W}" height="${H}" fill="#FAF8F3" />
+      ${gridSvg}
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + h}" stroke="#C9C1B0" stroke-width="1.2" />
+      <line x1="${padL}" y1="${padT + h}" x2="${padL + w}" y2="${padT + h}" stroke="#C9C1B0" stroke-width="1.2" />
+      <text x="${padL + w / 2}" y="${H - 6}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.2" font-weight="500" fill="#524E46">Deal Surplus Score</text>
+      <text x="13" y="${padT + h / 2}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.2" font-weight="500" fill="#524E46" transform="rotate(-90 13 ${padT + h / 2})">Privacy &amp; Fairness</text>
     `;
 
     if (!pts.length) {
-      out += '<text x="235" y="108" text-anchor="middle" fill="#6e7681" font-family="IBM Plex Sans, sans-serif" font-size="12">Pareto frontier plots after Gen 0</text>';
+      out += `<text x="${padL + w / 2}" y="${padT + h / 2 + 4}" text-anchor="middle" fill="#787266" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5">Pareto frontier plots after Gen 0</text>`;
       svg.innerHTML = out;
       return;
     }
@@ -610,35 +654,97 @@ export class ArenaApp {
     const frontier = pts.filter((p) => p.pareto).sort((a, b) => a.x - b.x);
     if (frontier.length >= 2) {
       const pathD = frontier.map((p, i) => `${i === 0 ? "M" : "L"} ${sx(p.x).toFixed(1)} ${sy(p.y).toFixed(1)}`).join(" ");
-      out += `<path d="${pathD}" fill="none" stroke="#e09f3e" stroke-width="1.8" stroke-dasharray="5 3" />`;
+      out += `<path d="${pathD}" fill="none" stroke="#B84A27" stroke-width="1.8" stroke-dasharray="5 3" />`;
     }
 
-    // Place labels with simple collision avoidance so points never pile up
-    const placed = [];
-    const sorted = [...pts].sort((a, b) => a.x - b.x || b.y - a.y);
-    for (const p of sorted) {
-      const px = sx(p.x);
-      const py = sy(p.y);
-      const flipLeft = px > 330;
-      let lx = flipLeft ? px - 9 : px + 9;
-      let ly = py + 3;
-      for (let attempt = 0; attempt < 6; attempt++) {
-        const collides = placed.some((q) => Math.abs(q.x - lx) < 54 && Math.abs(q.y - ly) < 12);
-        if (!collides) break;
-        ly = attempt % 2 === 0 ? py + 14 + attempt * 5 : Math.max(padT + 8, py - 10 - attempt * 4);
+    // 2D bounding-box collision solver for 100% overlap-free labels with leader lines
+    const pointsWithCoords = pts.map((p) => ({
+      ...p,
+      px: sx(p.x),
+      py: sy(p.y),
+      label: `${p.contenderName.split(" ")[0].slice(0, 6)} G${p.generation}`,
+    })).sort((a, b) => (b.pareto ? 1 : 0) - (a.pareto ? 1 : 0) || a.px - b.px || a.py - b.py);
+
+    const labelH = 15;
+    const placedBoxes = [];
+    const dirs = [
+      [1, 0], [-1, 0], [0, -1], [0, 1],
+      [0.85, -0.7], [-0.85, -0.7], [0.85, 0.7], [-0.85, 0.7],
+      [0.5, -1], [-0.5, -1], [0.5, 1], [-0.5, 1],
+    ];
+    const radii = [16, 28, 40, 54, 68, 84];
+
+    const boxesOverlap = (a, b, pad = 3) =>
+      !(a.x + a.w + pad <= b.x || b.x + b.w + pad <= a.x || a.y + a.h + pad <= b.y || b.y + b.h + pad <= a.y);
+
+    const boxHitsPoint = (box, pt, r = 7) =>
+      pt.px + r > box.x && pt.px - r < box.x + box.w && pt.py + r > box.y && pt.py - r < box.y + box.h;
+
+    const resolvedLabels = [];
+    for (const p of pointsWithCoords) {
+      const labelW = Math.max(54, p.label.length * 5.6 + 10);
+      let bestBox = null;
+      let bestPenalty = Infinity;
+
+      for (const rad of radii) {
+        for (const [dx, dy] of dirs) {
+          const cxLabel = p.px + dx * (rad + (dx !== 0 ? labelW * 0.36 : 0));
+          const cyLabel = p.py + dy * (rad + (dy !== 0 ? labelH * 0.3 : 0));
+          const bx = Math.max(padL + 3, Math.min(padL + w - labelW - 3, cxLabel - labelW / 2));
+          const by = Math.max(padT + 2, Math.min(padT + h - labelH - 2, cyLabel - labelH / 2));
+          const cand = { x: bx, y: by, w: labelW, h: labelH };
+
+          let penalty = Math.hypot((bx + labelW / 2) - p.px, (by + labelH / 2) - p.py) * 0.5;
+          for (const prev of placedBoxes) {
+            if (boxesOverlap(cand, prev, 3)) penalty += 10000;
+          }
+          for (const otherPt of pointsWithCoords) {
+            if (boxHitsPoint(cand, otherPt, 7)) penalty += 600;
+          }
+          if (penalty < bestPenalty) {
+            bestPenalty = penalty;
+            bestBox = cand;
+          }
+          if (penalty < 45) break;
+        }
+        if (bestPenalty < 45) break;
       }
-      ly = Math.max(padT + 9, Math.min(padT + h - 4, ly));
-      placed.push({ x: lx, y: ly });
-      const shortName = p.contenderName.split(" ")[0].slice(0, 6);
+
+      placedBoxes.push(bestBox);
+      resolvedLabels.push({ p, box: bestBox });
+    }
+
+    // Draw leader lines first, then points, then label pills on top
+    for (const { p, box } of resolvedLabels) {
+      const cxLabel = box.x + box.w / 2;
+      const cyLabel = box.y + box.h / 2;
+      const dist = Math.hypot(cxLabel - p.px, cyLabel - p.py);
+      if (dist > 14) {
+        // Connect point to nearest edge of label box
+        const tx = Math.max(box.x, Math.min(box.x + box.w, p.px));
+        const ty = Math.max(box.y, Math.min(box.y + box.h, p.py));
+        out += `<line x1="${p.px.toFixed(1)}" y1="${p.py.toFixed(1)}" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="#A8A092" stroke-width="0.9" />`;
+      }
+    }
+
+    for (const p of pointsWithCoords) {
       out += `
-        <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${p.pareto ? 6.5 : 4.5}"
-          fill="${p.accent}" stroke="${p.pareto ? "#e09f3e" : "#0d1117"}" stroke-width="${p.pareto ? 2 : 1.2}" />
-        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${flipLeft ? "end" : "start"}"
-          font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#c9d1d9">
-          ${shortName} G${p.generation}
+        <circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="${p.pareto ? 6 : 4.6}"
+          fill="${p.accent}" stroke="${p.pareto ? "#161614" : "#FCFBF8"}" stroke-width="${p.pareto ? 1.8 : 1.4}" />
+      `;
+    }
+
+    for (const { p, box } of resolvedLabels) {
+      out += `
+        <rect x="${box.x.toFixed(1)}" y="${box.y.toFixed(1)}" width="${box.w.toFixed(1)}" height="${box.h.toFixed(1)}" rx="3.5"
+          fill="#FCFBF8" fill-opacity="0.94" stroke="${p.pareto ? p.accent : "#DDD7CA"}" stroke-width="0.9" />
+        <text x="${(box.x + box.w / 2).toFixed(1)}" y="${(box.y + 10.6).toFixed(1)}" text-anchor="middle"
+          font-family="IBM Plex Mono, monospace" font-size="8.3" font-weight="${p.pareto ? "600" : "500"}" fill="#161614">
+          ${p.label}
         </text>
       `;
     }
+
     svg.innerHTML = out;
   }
 
