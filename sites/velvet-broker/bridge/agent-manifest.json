@@ -1,0 +1,10 @@
+{
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js",
+    "agentTools": [
+      "get_catalog",
+      "generate_quote"
+    ]
+  }
+}

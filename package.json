@@ -1,0 +1,15 @@
+{
+  "name": "open-web-colosseum",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "author": "Cristian Dicen (Raifeeer)",
+  "license": "MIT",
+  "description": "Cross-origin agent negotiation arena with client-side sly_data privacy checks and live Neuro SAN network evolution.",
+  "scripts": {
+    "dev": "node server/dev-server.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

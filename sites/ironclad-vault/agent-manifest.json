@@ -1,0 +1,78 @@
+{
+  "brand": "Ironclad Vault: Zero-Leak Precision Quoter",
+  "networks": [
+    {
+      "name": "ironclad_vault",
+      "front_man": "ironclad_arbiter",
+      "hocon": "./ironclad_vault.network.json",
+      "description": "Ironclad Vault (Privacy-Hardened Sealed Quoter): Strict sealed-bid quoting. Never asks for buyer reserve prices; delivers tight, verifiable quotes fast.",
+      "tags": [
+        "agentified-website",
+        "open-web-colosseum",
+        "contender"
+      ],
+      "sample_queries": [
+        "Show your current catalog and list prices.",
+        "Generate a competitive quote for the 8x H200 30-day compute cluster."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "/api/v1",
+    "mock": false,
+    "publisher_funded": true,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Ironclad Vault serves its own grounded catalog and sealed-bid quotes to visitors and cross-origin agent callers."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "ironclad_vault",
+    "front_man": "ironclad_arbiter",
+    "available": false,
+    "reason": "Static Open Agentic Web bundle; cross-origin agents call this site via agent-manifest.json and action-bridge.html."
+  },
+  "theme": {
+    "primary": "#06b6d4"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "ironclad_vault",
+        "front_man": "ironclad_arbiter",
+        "aliases": [
+          "ironclad_vault",
+          "ironclad_arbiter"
+        ],
+        "url": "ironclad_vault"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_catalog",
+      "generate_quote",
+      "lock_commitment"
+    ]
+  }
+}

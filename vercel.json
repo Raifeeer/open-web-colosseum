@@ -1,0 +1,51 @@
+{
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "GET, POST, OPTIONS"
+        },
+        {
+          "key": "Access-Control-Allow-Headers",
+          "value": "Content-Type, Authorization"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/sites/arena/index.html"
+    },
+    {
+      "source": "/agent-manifest.json",
+      "destination": "/sites/arena/agent-manifest.json"
+    },
+    {
+      "source": "/links.json",
+      "destination": "/sites/arena/links.json"
+    },
+    {
+      "source": "/colosseum_arena.network.json",
+      "destination": "/sites/arena/colosseum_arena.network.json"
+    },
+    {
+      "source": "/runtime/(.*)",
+      "destination": "/sites/arena/runtime/$1"
+    },
+    {
+      "source": "/bridge/(.*)",
+      "destination": "/sites/arena/bridge/$1"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/sites/arena/$1"
+    }
+  ]
+}

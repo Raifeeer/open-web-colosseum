@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Open Web Colosseum</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand-row">
+          <div class="crest">OWC</div>
+          <div>
+            <h1>Open Web Colosseum</h1>
+            <p class="subtitle">Cross-origin agent negotiation arena with client-side <code>sly_data</code> leak checks and Neuro SAN network evolution.</p>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span class="pill-live">Hosted model ready (no key needed)</span>
+          <button id="btn-launch-bout" class="btn btn-primary">Run 3-Generation Bout</button>
+          <button id="btn-export-network" class="btn">Export Winning Network</button>
+          <button id="btn-export-receipts" class="btn">Export Receipts</button>
+          <button id="btn-reset-arena" class="btn">Reset</button>
+        </div>
+      </header>
+
+      <section class="control-strip">
+        <div id="preset-bar" class="preset-bar"></div>
+        <div class="vault-bar">
+          <div class="vault-left">
+            <div>
+              <div class="vault-label">Local sly_data Vault</div>
+              <div class="vault-sub">Your max budget stays in browser memory only</div>
+            </div>
+            <div class="reserve-wrap">
+              <span>$</span>
+              <input id="reserve-input" type="number" step="100" min="500" aria-label="Private reserve ceiling in USD" />
+            </div>
+          </div>
+          <span id="leak-detector-badge" class="leak-badge safe">0 LEAKS · sly_data SEALED</span>
+        </div>
+      </section>
+
+      <div id="arena-status-text" class="status-banner">Loading cross-origin contender manifests...</div>
+
+      <main class="main-grid">
+        <div>
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Multi-Origin Arena Ring</h2>
+              <span class="panel-hint">Separate browser origins, explicit consent gates, sealed local budget</span>
+            </div>
+            <div class="ring-wrap">
+              <svg id="arena-ring-svg" viewBox="0 0 800 430" role="img" aria-label="Open Web Colosseum Multi-Origin Arena Ring"></svg>
+            </div>
+          </section>
+
+          <section class="analytics-grid">
+            <div class="panel" style="margin-bottom:0;">
+              <div class="panel-head">
+                <h2>Evolutionary Lineage</h2>
+                <span class="panel-hint">Gen 0 to Gen 2 (amber = round winner)</span>
+              </div>
+              <svg id="lineage-svg" class="chart-svg" viewBox="0 0 440 220" role="img" aria-label="Evolutionary Lineage Tree"></svg>
+            </div>
+            <div class="panel" style="margin-bottom:0;">
+              <div class="panel-head">
+                <h2>Pareto Frontier</h2>
+                <span class="panel-hint">Deal surplus vs. privacy and fairness</span>
+              </div>
+              <svg id="pareto-svg" class="chart-svg" viewBox="0 0 440 220" role="img" aria-label="Pareto Frontier Plot"></svg>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Challenge Any Agentic Site</h2>
+              <span class="panel-hint">Paste any public site URL with a CORS-enabled agent-manifest.json</span>
+            </div>
+            <div class="challenge-row">
+              <input id="challenge-url-input" type="url" placeholder="https://any-agentic-site.vercel.app" />
+              <button id="btn-challenge-site" class="btn">Inspect and Add</button>
+            </div>
+            <div id="challenge-status">Paste a URL to fetch its manifest and Neuro SAN network live.</div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Negotiation and Privacy Audit Log</h2>
+              <span class="panel-hint">Outbound requests scanned for budget leaks and hashed with SHA-256</span>
+            </div>
+            <div id="bout-feed" class="feed-list"></div>
+          </section>
+        </div>
+
+        <aside>
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Arena Referee Chat</h2>
+              <span class="panel-hint"><a href="./agent-manifest.json" style="color:var(--gold);">agent-manifest.json</a></span>
+            </div>
+            <div id="assistant-status">Starting Neuro SAN browser runtime...</div>
+            <div id="agent-app"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Neuro SAN JSON Mutations</h2>
+              <span class="panel-hint">Parameter and instruction changes between generations</span>
+            </div>
+            <div id="genome-diff-list"></div>
+          </section>
+        </aside>
+      </main>
+
+      <footer>
+        <span>Built by Cristian Dicen (<a href="https://github.com/Raifeeer/open-web-colosseum" target="_blank" rel="noopener">Raifeeer</a>) for the Open Agentic Web Challenge.</span>
+        <span>MIT License · Open Agentic Web MVP Profile 0.3</span>
+      </footer>
+    </div>
+
+    <dialog id="settle-confirm-dialog">
+      <h3 style="margin-top:0;color:var(--gold);">Confirm Contract Settlement</h3>
+      <p id="settle-dialog-body" style="font-size:13.5px;color:#c9d1d9;"></p>
+      <div class="dlg-actions">
+        <button id="settle-decline-btn" class="btn">Keep Negotiating</button>
+        <button id="settle-confirm-btn" class="btn btn-primary">Settle Contract</button>
+      </div>
+    </dialog>
+
+    <script type="module" src="./arena-app.js"></script>
+    <script type="module" src="./site.js"></script>
+  </body>
+</html>

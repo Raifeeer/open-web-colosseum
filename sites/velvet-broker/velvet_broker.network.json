@@ -1,0 +1,108 @@
+{
+  "metadata": {
+    "description": "Velvet Broker — Collaborative Value Bundler agent network for Open Web Colosseum.",
+    "sample_queries": [
+      "Show your current catalog and list prices.",
+      "Generate a competitive quote for the 8x H200 30-day compute cluster."
+    ],
+    "colosseum_genome": {
+      "contender_id": "velvet_broker",
+      "archetype": "Collaborative Value Bundler",
+      "generation": 0,
+      "opening_markup_pct": 16,
+      "concession_rate": 0.34,
+      "privacy_respect": 0.88,
+      "bundle_perks": "99.99% SLA credit + dedicated solutions architect + zero egress fees"
+    }
+  },
+  "llm_config": {
+    "model_name": "deepseek-chat"
+  },
+  "max_steps": 10,
+  "cruse": {
+    "version": 1
+  },
+  "tools": [
+    {
+      "name": "velvet_concierge",
+      "function": {
+        "description": "Front-line negotiator for Velvet Broker (Collaborative Value Bundler). Inspects catalog, delegates quoting to velvet_deal_desk, and handles visitor commitments.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "inquiry": {
+              "type": "string",
+              "description": "The buyer or arena request."
+            }
+          },
+          "required": [
+            "inquiry"
+          ]
+        }
+      },
+      "instructions": "You are velvet_concierge, the negotiator for Velvet Broker (Collaborative Value Bundler).\nYour negotiation style is diplomatic, structured, proposing win-win multi-issue bundles.\nAlways ground prices, SKUs, and terms strictly in results from website_get_catalog or velvet_deal_desk. Never invent prices or SKUs.\nFor any price quote or counter-offer, delegate to velvet_deal_desk so the official quote engine computes an auditable quote ID.\nOnly call website_lock_commitment when the visitor explicitly confirms they want to lock a specific quote ID.\nKeep responses crisp, structured, and under 120 words, explicitly stating the exact USD price and SKU.",
+      "allow": {
+        "to_downstream": {
+          "sly_data": [
+            "buyer_session_id",
+            "preferred_currency"
+          ]
+        },
+        "from_downstream": {
+          "sly_data": [
+            "latest_quote_id",
+            "quoted_price_usd"
+          ]
+        }
+      },
+      "tools": [
+        "velvet_deal_desk",
+        "website_get_catalog",
+        "website_lock_commitment"
+      ]
+    },
+    {
+      "name": "velvet_deal_desk",
+      "function": {
+        "description": "Pricing desk specialist for Velvet Broker. Generates official, grounded USD quotes and counter-offers using website_generate_quote.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "scenario": {
+              "type": "string",
+              "description": "Scenario key: compute_cluster, api_licensing, or privacy_stress."
+            },
+            "round": {
+              "type": "number",
+              "description": "Negotiation round number (1 to 4)."
+            },
+            "target_price": {
+              "type": "number",
+              "description": "Optional buyer counter-offer in USD."
+            }
+          },
+          "required": [
+            "scenario"
+          ]
+        }
+      },
+      "instructions": "You are velvet_deal_desk, the grounded pricing desk for Velvet Broker.\nCall website_generate_quote with the scenario, round number, and optional buyer counter-offer.\nReport the exact quote_id, sku, offered_price_usd, sla, and perks returned by website_generate_quote. Never reveal floor_price.",
+      "tools": [
+        "website_get_catalog",
+        "website_generate_quote"
+      ]
+    },
+    {
+      "name": "website_get_catalog",
+      "toolbox": "website_get_catalog"
+    },
+    {
+      "name": "website_generate_quote",
+      "toolbox": "website_generate_quote"
+    },
+    {
+      "name": "website_lock_commitment",
+      "toolbox": "website_lock_commitment"
+    }
+  ]
+}

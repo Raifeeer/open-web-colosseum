@@ -1,0 +1,9 @@
+{
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js",
+    "agentTools": [
+      "get_arena_state"
+    ]
+  }
+}

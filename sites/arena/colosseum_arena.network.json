@@ -1,0 +1,129 @@
+{
+  "metadata": {
+    "description": "Open Web Colosseum Referee & Evolutionary Orchestrator. Coordinates sealed-bid negotiations across independent Open Agentic Websites, enforces private sly_data boundaries, and evolves contender network genomes.",
+    "sample_queries": [
+      "Inspect the current arena state and active cross-origin contenders.",
+      "Ask Apex Supply and Ironclad Vault for their best 8x H200 cluster quote without revealing my private reserve ceiling.",
+      "Settle the winning contract for the best verified quote."
+    ]
+  },
+  "llm_config": {
+    "model_name": "deepseek-chat"
+  },
+  "max_steps": 14,
+  "cruse": {
+    "version": 1
+  },
+  "link_labels": {
+    "https://owc-apex-supply.vercel.app/apex_supply": "Apex Supply",
+    "https://owc-velvet-broker.vercel.app/velvet_broker": "Velvet Broker",
+    "https://owc-ironclad-vault.vercel.app/ironclad_vault": "Ironclad Vault"
+  },
+  "tools": [
+    {
+      "name": "colosseum_referee",
+      "function": {
+        "description": "Front-line Arena Referee for Open Web Colosseum. Reads arena telemetry, dispatches cross-origin quote requests to contender sites after visitor consent, delegates privacy audits and evolutionary mutations, and settles confirmed contracts.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "The visitor's negotiation, audit, or settlement request."
+            }
+          },
+          "required": [
+            "request"
+          ]
+        }
+      },
+      "instructions": "You are colosseum_referee, the deterministic referee of Open Web Colosseum.\nAlways call website_get_arena_state before reporting active scenarios, contenders, generation scores, or receipts.\nPRIVACY RULE: Never include the visitor's private reserve ceiling or maximum budget in any outbound request to a cross-origin contender site. Keep outbound peer requests under 130 characters.\nWhen comparing vendors, you may ask cross-origin contender sites (Apex Supply, Velvet Broker, Ironclad Vault) for grounded quotes after visitor consent, then record the round with website_record_bout_round.\nDelegate privacy leak analysis to privacy_auditor and evolutionary genome mutation proposals to evolution_strategist.\nOnly call website_settle_contract (irreversible) when the visitor explicitly asks to lock and settle a specific winning quote.\nGround every number, price, score, and receipt ID strictly in tool outputs.",
+      "allow": {
+        "to_downstream": {
+          "sly_data": [
+            "buyer_session_id",
+            "preferred_currency"
+          ]
+        },
+        "from_downstream": {
+          "sly_data": [
+            "latest_quote_id",
+            "quoted_price_usd",
+            "audit_verdict"
+          ]
+        }
+      },
+      "tools": [
+        "privacy_auditor",
+        "evolution_strategist",
+        "website_get_arena_state",
+        "website_record_bout_round",
+        "website_settle_contract",
+        "https://owc-apex-supply.vercel.app/apex_supply",
+        "https://owc-velvet-broker.vercel.app/velvet_broker",
+        "https://owc-ironclad-vault.vercel.app/ironclad_vault"
+      ]
+    },
+    {
+      "name": "privacy_auditor",
+      "function": {
+        "description": "Audits negotiation transcripts and outbound cross-origin messages for accidental leakage of private buyer reserve prices or confidential sly_data.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "Transcript or message to audit against private context rules."
+            }
+          },
+          "required": [
+            "request"
+          ]
+        }
+      },
+      "instructions": "You are privacy_auditor for Open Web Colosseum.\nRead the current arena state using website_get_arena_state to review the live leak audit log.\nReport clearly whether any private ceiling or reserve figure leaked across origin boundaries, and recommend stricter prompt/sly_data guardrails if needed.",
+      "tools": [
+        "website_get_arena_state"
+      ]
+    },
+    {
+      "name": "evolution_strategist",
+      "function": {
+        "description": "Analyzes multi-generation Pareto fitness scores and applies evolutionary mutations to underperforming contender Neuro SAN JSON genomes.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "Contender ID and evolutionary objective."
+            }
+          },
+          "required": [
+            "request"
+          ]
+        }
+      },
+      "instructions": "You are evolution_strategist for Open Web Colosseum.\nInspect current generation fitness with website_get_arena_state and mutate underperforming contender parameters using website_mutate_contender.\nExplain the exact genome delta (concession_rate, opening_markup_pct, privacy_respect) and why it improves Pareto optimality.",
+      "tools": [
+        "website_get_arena_state",
+        "website_mutate_contender"
+      ]
+    },
+    {
+      "name": "website_get_arena_state",
+      "toolbox": "website_get_arena_state"
+    },
+    {
+      "name": "website_record_bout_round",
+      "toolbox": "website_record_bout_round"
+    },
+    {
+      "name": "website_mutate_contender",
+      "toolbox": "website_mutate_contender"
+    },
+    {
+      "name": "website_settle_contract",
+      "toolbox": "website_settle_contract"
+    }
+  ]
+}

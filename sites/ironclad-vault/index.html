@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ironclad Vault: Zero-Leak Precision Quoter</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div>
+          <span class="badge">Open Agentic Web Contender · Privacy-Hardened Sealed Quoter</span>
+          <h1>Ironclad Vault</h1>
+          <p class="sub">Strict sealed-bid quoting. Never asks for buyer reserve prices; delivers tight, verifiable quotes fast.</p>
+        </div>
+        <div style="text-align:right;font-size:12px;color:#93a3be;">
+          <div>Network: <code>ironclad_vault</code></div>
+          <div>Manifest: <a href="./agent-manifest.json" style="color:#06b6d4;">agent-manifest.json</a></div>
+        </div>
+      </header>
+
+      <section id="catalog-grid" class="grid"></section>
+
+      <section class="split">
+        <div class="panel">
+          <h2 style="margin-top:0;font-size:17px;">Live Quote & Commitment Ledger</h2>
+          <div id="quote-log"></div>
+        </div>
+        <div class="panel">
+          <h2 style="margin-top:0;font-size:17px;">Embedded Open Agentic Web Assistant</h2>
+          <div id="assistant-status">Booting Neuro SAN browser runtime...</div>
+          <div id="agent-app"></div>
+        </div>
+      </section>
+    </div>
+    <dialog id="commit-confirm-dialog" style="background:#121826;color:#e6edf7;border:1px solid #06b6d4;border-radius:12px;padding:18px;max-width:420px;">
+      <h3 style="margin-top:0;">Confirm Irreversible Commitment</h3>
+      <p id="commit-dialog-body" style="font-size:13px;color:#93a3be;"></p>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
+        <button id="commit-decline-btn" class="btn">Decline</button>
+        <button id="commit-confirm-btn" class="btn">Lock Commitment</button>
+      </div>
+    </dialog>
+    <script type="module" src="./script.js"></script>
+    <script type="module" src="./site.js"></script>
+  </body>
+</html>

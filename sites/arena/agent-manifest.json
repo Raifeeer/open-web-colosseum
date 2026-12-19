@@ -1,0 +1,99 @@
+{
+  "brand": "Open Web Colosseum",
+  "networks": [
+    {
+      "name": "colosseum_arena",
+      "front_man": "colosseum_referee",
+      "hocon": "./colosseum_arena.network.json",
+      "description": "Pit cross-origin Open Agentic Websites against each other in sealed-bid negotiations, detect privacy leaks in real time, and evolve winning Neuro SAN JSON networks.",
+      "tags": [
+        "agentified-website",
+        "open-web-colosseum",
+        "evolution",
+        "privacy-audit",
+        "multi-origin"
+      ],
+      "sample_queries": [
+        "Inspect the current arena state and active cross-origin contenders.",
+        "Ask Apex Supply and Ironclad Vault for their best 8x H200 cluster quote without revealing my private reserve ceiling.",
+        "Settle the winning contract for the best verified quote."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "/api/v1",
+    "mock": false,
+    "publisher_funded": true,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "https://owc-apex-supply.vercel.app",
+    "https://owc-velvet-broker.vercel.app",
+    "https://owc-ironclad-vault.vercel.app"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Connects to approved cross-origin contender agent sites after explicit visitor consent, keeping private sly_data strictly client-side."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "colosseum_arena",
+    "front_man": "colosseum_referee",
+    "available": false,
+    "reason": "Static Open Agentic Web site with publisher-funded /api/v1 proxy; cross-origin federation uses agent-manifest.json and action-bridge.html."
+  },
+  "theme": {
+    "primary": "#f59e0b"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "colosseum_arena",
+        "front_man": "colosseum_referee",
+        "aliases": [
+          "colosseum_arena",
+          "colosseum_referee"
+        ],
+        "url": "colosseum_arena"
+      }
+    ],
+    "imports": [
+      {
+        "url": "https://owc-apex-supply.vercel.app/apex_supply",
+        "label": "Apex Supply"
+      },
+      {
+        "url": "https://owc-velvet-broker.vercel.app/velvet_broker",
+        "label": "Velvet Broker"
+      },
+      {
+        "url": "https://owc-ironclad-vault.vercel.app/ironclad_vault",
+        "label": "Ironclad Vault"
+      }
+    ],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_arena_state",
+      "record_bout_round",
+      "mutate_contender",
+      "settle_contract"
+    ]
+  }
+}
