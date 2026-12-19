@@ -1,4 +1,9 @@
 {
+  "networks": [
+    {
+      "name": "velvet_broker"
+    }
+  ],
   "actions": {
     "version": 1,
     "module": "./bridge-actions.js",

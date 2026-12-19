@@ -1,4 +1,9 @@
 {
+  "networks": [
+    {
+      "name": "colosseum_arena"
+    }
+  ],
   "actions": {
     "version": 1,
     "module": "./bridge-actions.js",
