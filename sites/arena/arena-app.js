@@ -28,7 +28,9 @@ export class ArenaApp {
     ArenaApp.bindControls();
     ArenaApp.renderScenarioCards();
     ArenaApp.syncReserveInput();
-    await ArenaApp.discoverDefaultContenders();
+    // Show the three contenders from local config only. No request leaves this origin
+    // until the visitor starts a bout, so the page never contacts a partner unasked.
+    ArenaApp.seedDefaultContenders();
     ArenaApp.renderAll();
   }
 
@@ -76,7 +78,28 @@ export class ArenaApp {
     if (el) el.value = String(ArenaApp.state.privateReserveUsd);
   }
 
+  static seedDefaultContenders() {
+    ArenaApp.state.contenders = DEFAULT_CONTENDERS.map((def) => ({
+      ...def,
+      online: null,
+      genome: {
+        contender_id: def.id,
+        archetype: def.archetype,
+        generation: 0,
+        opening_markup_pct: 16,
+        concession_rate: 0.30,
+        privacy_respect: 0.85,
+        bundle_perks: "Standard SLA",
+      },
+      networkJson: null,
+      latestOffer: null,
+      latestFitness: null,
+    }));
+  }
+
   static async discoverDefaultContenders() {
+    // Keep visitor-added challengers; only refresh the three default contenders.
+    const challengers = ArenaApp.state.contenders.filter((c) => !DEFAULT_CONTENDERS.some((d) => d.id === c.id));
     ArenaApp.state.contenders = [];
     for (const def of DEFAULT_CONTENDERS) {
       try {
@@ -108,6 +131,7 @@ export class ArenaApp {
         });
       }
     }
+    ArenaApp.state.contenders.push(...challengers);
     ArenaApp.renderAll();
   }
 
@@ -120,7 +144,8 @@ export class ArenaApp {
     ArenaApp.state.leakCount = 0;
     ArenaApp.state.consentApproved.clear();
     ArenaApp.state.statusText = "Arena reset. Ready for a new evolutionary bout.";
-    await ArenaApp.discoverDefaultContenders();
+    ArenaApp.seedDefaultContenders();
+    ArenaApp.renderAll();
   }
 
   static async challengeExternalSite() {
@@ -481,7 +506,11 @@ export class ArenaApp {
       const hasOffer = c.latestOffer != null;
       const metricText = hasOffer
         ? `$${c.latestOffer.toLocaleString()}${c.latestFitness != null ? ` · ${c.latestFitness} pt` : ""}`
-        : `Gen ${c.genome?.generation ?? 0} · Ready`;
+        : c.online === false
+          ? `Gen ${c.genome?.generation ?? 0} · Offline`
+          : ArenaApp.state.consentApproved.has(c.origin)
+            ? `Gen ${c.genome?.generation ?? 0} · Ready`
+            : `Gen ${c.genome?.generation ?? 0} · Ready · awaiting consent`;
       return `
       <g transform="translate(${c.slot.x}, ${c.slot.y})">
         <rect x="${-halfW}" y="${-halfH}" width="${w}" height="${h}" rx="10"
