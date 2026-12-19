@@ -4,56 +4,73 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { proxyChatCompletions } from "../api/v1/chat/completions.js";
 import { MODELS_PAYLOAD } from "../api/v1/models.js";
+import { MAX_PAYLOAD_BYTES, evaluateOrigin, extractClientIp } from "../api/v1/_proxy-security.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
 const SITES = [
-  { name: "Colosseum Arena", port: 4100, dir: path.join(ROOT, "sites/arena") },
-  { name: "Apex Supply", port: 4101, dir: path.join(ROOT, "sites/apex-supply") },
-  { name: "Velvet Broker", port: 4102, dir: path.join(ROOT, "sites/velvet-broker") },
-  { name: "Ironclad Vault", port: 4103, dir: path.join(ROOT, "sites/ironclad-vault") },
+  { name: "arena", port: 4100, dir: path.join(ROOT, "sites", "arena") },
+  { name: "apex-supply", port: 4101, dir: path.join(ROOT, "sites", "apex-supply") },
+  { name: "velvet-broker", port: 4102, dir: path.join(ROOT, "sites", "velvet-broker") },
+  { name: "ironclad-vault", port: 4103, dir: path.join(ROOT, "sites", "ironclad-vault") },
 ];
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".webp": "image/webp",
   ".ico": "image/x-icon",
-  ".txt": "text/plain; charset=utf-8",
-  ".hocon": "text/plain; charset=utf-8",
 };
 
-function setCors(res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-}
+const PAGE_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: https:",
+  "connect-src 'self' https: http://127.0.0.1:* http://localhost:*",
+  "frame-src 'self' https: http://127.0.0.1:* http://localhost:*",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+].join("; ");
 
-function readJsonBody(req) {
+const BRIDGE_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "connect-src 'self' https: http://127.0.0.1:* http://localhost:*",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors https: http://127.0.0.1:* http://localhost:*",
+  "form-action 'self'",
+].join("; ");
+
+function readBodyLimited(req, limitBytes = MAX_PAYLOAD_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    let size = 0;
-    req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > 2 * 1024 * 1024) {
-        reject(new Error("Payload too large"));
-        req.destroy();
+    let total = 0;
+    let tooLarge = false;
+    req.on("data", (c) => {
+      total += c.length;
+      if (total > limitBytes) {
+        tooLarge = true;
         return;
       }
-      chunks.push(chunk);
+      chunks.push(c);
     });
     req.on("end", () => {
-      try {
-        const raw = Buffer.concat(chunks).toString("utf8");
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch (err) {
-        reject(err);
+      if (tooLarge) {
+        resolve({ tooLarge: true, byteLength: total, text: "" });
+      } else {
+        resolve({ tooLarge: false, byteLength: total, text: Buffer.concat(chunks).toString("utf8") });
       }
     });
     req.on("error", reject);
@@ -62,59 +79,106 @@ function readJsonBody(req) {
 
 function createSiteServer(site) {
   return http.createServer(async (req, res) => {
-    setCors(res);
-    if (req.method === "OPTIONS") {
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
     const reqUrl = new URL(req.url || "/", `http://127.0.0.1:${site.port}`);
     const pathname = decodeURIComponent(reqUrl.pathname);
 
-    // Publisher-funded OpenAI-compatible LLM proxy
-    if (pathname === "/api/v1/models" && req.method === "GET") {
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify(MODELS_PAYLOAD));
-      return;
-    }
+    // Hardened API endpoints: strict Origin allowlist (NO wildcard CORS)
+    if (pathname === "/api/v1/models" || pathname === "/api/v1/chat/completions") {
+      const originHeader = req.headers.origin || "";
+      const originResult = evaluateOrigin(originHeader);
+      const corsHeaders = { Vary: "Origin" };
+      if (originResult.allowOriginHeader) {
+        corsHeaders["Access-Control-Allow-Origin"] = originResult.allowOriginHeader;
+        corsHeaders["Access-Control-Allow-Methods"] = pathname.endsWith("/models") ? "GET, OPTIONS" : "POST, OPTIONS";
+        corsHeaders["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
+      }
 
-    if (pathname === "/api/v1/chat/completions" && req.method === "POST") {
+      if (!originResult.allowed) {
+        res.writeHead(403, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: { message: "Origin not allowed on hosted demo proxy.", type: "forbidden_origin" } }));
+        return;
+      }
+
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, corsHeaders);
+        res.end();
+        return;
+      }
+
+      if (pathname === "/api/v1/models") {
+        if (req.method !== "GET") {
+          res.writeHead(405, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: { message: "Method not allowed", type: "method_not_allowed" } }));
+          return;
+        }
+        res.writeHead(200, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify(MODELS_PAYLOAD));
+        return;
+      }
+
+      if (req.method !== "POST") {
+        res.writeHead(405, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: { message: "Method not allowed", type: "method_not_allowed" } }));
+        return;
+      }
+
       try {
-        const body = await readJsonBody(req);
-        const result = await proxyChatCompletions(body, req.socket?.remoteAddress || "127.0.0.1");
-        if (result.body !== undefined) {
-          res.writeHead(result.status, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(result.body);
+        const { tooLarge, byteLength, text } = await readBodyLimited(req);
+        if (tooLarge) {
+          res.writeHead(413, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: { message: `Request payload exceeds ${MAX_PAYLOAD_BYTES} byte limit.`, type: "payload_too_large" } }));
           return;
         }
-        const headers = { "Content-Type": result.contentType };
-        if (result.contentType.includes("text/event-stream")) {
-          headers["Cache-Control"] = "no-cache";
-        }
-        res.writeHead(result.status, headers);
-        if (result.contentType.includes("text/event-stream") && result.upstream.body) {
-          for await (const chunk of result.upstream.body) {
-            res.write(chunk);
+        const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+        const result = await proxyChatCompletions(text, {
+          clientIp,
+          origin: originHeader,
+          rawByteLength: byteLength,
+        });
+        const respHeaders = { ...corsHeaders, "Content-Type": result.contentType || "application/json; charset=utf-8" };
+        if (result.stream) {
+          respHeaders["Cache-Control"] = "no-cache";
+          res.writeHead(result.status, respHeaders);
+          try {
+            for await (const chunk of result.stream) {
+              res.write(chunk);
+            }
+          } catch {} finally {
+            result.clearTimer?.();
+            res.end();
           }
-          res.end();
           return;
         }
-        const text = await result.upstream.text();
-        res.end(text);
-      } catch (err) {
-        res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ error: { message: err?.message || "Proxy error" } }));
+        res.writeHead(result.status, respHeaders);
+        res.end(result.body);
+      } catch {
+        res.writeHead(502, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: { message: "Upstream model gateway error", type: "upstream_error" } }));
       }
       return;
     }
 
-    // Static file serving for this origin
+    // Static file serving for this origin (CORS * for public agentic web manifests/networks/bridge)
+    const isBridge = pathname.startsWith("/bridge/");
+    const baseHeaders = {
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    };
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, baseHeaders);
+      res.end();
+      return;
+    }
+
     let relPath = pathname === "/" ? "/index.html" : pathname;
     if (relPath.endsWith("/")) relPath += "index.html";
     const resolved = path.resolve(site.dir, "." + relPath);
     if (!resolved.startsWith(site.dir)) {
-      res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+      res.writeHead(403, { ...baseHeaders, "Content-Type": "text/plain; charset=utf-8" });
       res.end("Forbidden");
       return;
     }
@@ -124,13 +188,21 @@ function createSiteServer(site) {
       const target = stat.isDirectory() ? path.join(resolved, "index.html") : resolved;
       const data = await fs.readFile(target);
       const ext = path.extname(target).toLowerCase();
-      res.writeHead(200, {
+      const headers = {
+        ...baseHeaders,
         "Content-Type": MIME[ext] || "application/octet-stream",
         "Cache-Control": "no-store",
-      });
+      };
+      if (ext === ".html") {
+        headers["Content-Security-Policy"] = isBridge ? BRIDGE_CSP : PAGE_CSP;
+        if (!isBridge) {
+          headers["X-Frame-Options"] = "DENY";
+        }
+      }
+      res.writeHead(200, headers);
       res.end(data);
     } catch {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.writeHead(404, { ...baseHeaders, "Content-Type": "text/plain; charset=utf-8" });
       res.end("Not Found");
     }
   });

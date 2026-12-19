@@ -1,4 +1,5 @@
 import { DEFAULT_CONTENDERS, SCENARIOS } from "./config.js";
+import { escapeHtml, safeHttpUrl, safeAccentColor, safeOriginHost } from "./sanitize.js";
 import {
   fetchContenderSite,
   runLiveNegotiationTurn,
@@ -53,9 +54,9 @@ export class ArenaApp {
     const container = document.getElementById("preset-bar");
     if (!container) return;
     container.innerHTML = Object.values(SCENARIOS).map((s) => `
-      <button class="preset-btn ${s.id === ArenaApp.state.scenarioId ? "active" : ""}" data-scenario="${s.id}">
-        <span class="preset-title">${s.title}</span>
-        <span class="preset-badge">${s.badge}</span>
+      <button class="preset-btn ${s.id === ArenaApp.state.scenarioId ? "active" : ""}" data-scenario="${escapeHtml(s.id)}">
+        <span class="preset-title">${escapeHtml(s.title)}</span>
+        <span class="preset-badge">${escapeHtml(s.badge)}</span>
       </button>
     `).join("");
 
@@ -151,9 +152,14 @@ export class ArenaApp {
   static async challengeExternalSite() {
     const input = document.getElementById("challenge-url-input");
     const statusEl = document.getElementById("challenge-status");
-    const url = (input?.value || "").trim();
-    if (!url) {
+    const rawUrl = (input?.value || "").trim();
+    if (!rawUrl) {
       if (statusEl) statusEl.textContent = "Enter any Open Agentic Web site URL (e.g. http://127.0.0.1:4103 or https://example.vercel.app).";
+      return;
+    }
+    const url = safeHttpUrl(rawUrl);
+    if (!url) {
+      if (statusEl) statusEl.textContent = "Invalid URL. Only http:// and https:// site origins are allowed.";
       return;
     }
     if (statusEl) statusEl.textContent = `Fetching agent-manifest.json & Neuro SAN network from ${url}...`;
@@ -184,12 +190,12 @@ export class ArenaApp {
         ArenaApp.state.contenders.push(challenger);
       }
       if (statusEl) {
-        statusEl.innerHTML = `<span class="ok-pill">CORS OK</span> Verified <strong>${challenger.name}</strong> (${fetched.networkName}, front_man: <code>${fetched.frontMan}</code>). Added to Arena Ring!`;
+        statusEl.innerHTML = `<span class="ok-pill">CORS OK</span> Verified <strong>${escapeHtml(challenger.name)}</strong> (${escapeHtml(fetched.networkName)}, front_man: <code>${escapeHtml(fetched.frontMan)}</code>). Added to Arena Ring!`;
       }
       ArenaApp.renderAll();
     } catch (err) {
       if (statusEl) {
-        statusEl.innerHTML = `<span class="err-pill">FETCH FAILED</span> ${err.message} (Verify site publishes CORS-enabled agent-manifest.json)`;
+        statusEl.innerHTML = `<span class="err-pill">FETCH FAILED</span> ${escapeHtml(err?.message || "Fetch error")} (Verify site publishes CORS-enabled agent-manifest.json)`;
       }
     }
   }
@@ -459,7 +465,7 @@ export class ArenaApp {
     const scenario = SCENARIOS[ArenaApp.state.scenarioId];
     const arenaHost = window.location.host || "127.0.0.1:4100";
 
-    const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const esc = escapeHtml;
 
     const edges = contenders.map((c) => {
       const approved = ArenaApp.state.consentApproved.has(c.origin);
@@ -488,7 +494,7 @@ export class ArenaApp {
         </g>
         ${pkt ? `
           <g transform="translate(${gx.toFixed(1)}, ${pktY.toFixed(1)})">
-            <rect x="-60" y="-10" width="120" height="20" rx="5" fill="#FCFBF8" stroke="${c.accent}" stroke-width="1.2" />
+            <rect x="-60" y="-10" width="120" height="20" rx="5" fill="#FCFBF8" stroke="${safeAccentColor(c.accent)}" stroke-width="1.2" />
             <text x="0" y="3.5" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" font-weight="600" fill="#161614">${esc(pkt.label)}</text>
           </g>
         ` : ""}
@@ -514,14 +520,14 @@ export class ArenaApp {
       return `
       <g transform="translate(${c.slot.x}, ${c.slot.y})">
         <rect x="${-halfW}" y="${-halfH}" width="${w}" height="${h}" rx="10"
-          fill="#FCFBF8" stroke="${c.accent}" stroke-width="1.6" />
+          fill="#FCFBF8" stroke="${safeAccentColor(c.accent)}" stroke-width="1.6" />
         <path d="M ${-halfW + 10} ${-halfH} H ${halfW - 10} A 10 10 0 0 1 ${halfW} ${-halfH + 10} V ${-halfH + 4} H ${-halfW} V ${-halfH + 10} A 10 10 0 0 1 ${-halfW + 10} ${-halfH} Z"
-          fill="${c.accent}" opacity="0.16" />
-        <line x1="${-halfW + 14}" y1="${-halfH}" x2="${halfW - 14}" y2="${-halfH}" stroke="${c.accent}" stroke-width="3" stroke-linecap="round" />
+          fill="${safeAccentColor(c.accent)}" opacity="0.16" />
+        <line x1="${-halfW + 14}" y1="${-halfH}" x2="${halfW - 14}" y2="${-halfH}" stroke="${safeAccentColor(c.accent)}" stroke-width="3" stroke-linecap="round" />
         <text x="0" y="-14" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" fill="#161614">${esc(c.name)}</text>
         <text x="0" y="3" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.2" fill="#524E46">${esc(displayHost)}</text>
         <rect x="-66" y="11" width="132" height="20" rx="5" fill="#F5F2EB" stroke="#DDD7CA" stroke-width="1" />
-        <text x="0" y="24.5" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="${c.accent}">
+        <text x="0" y="24.5" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="${safeAccentColor(c.accent)}">
           ${esc(metricText)}
         </text>
       </g>
@@ -562,21 +568,21 @@ export class ArenaApp {
     }
     const items = [...ArenaApp.state.allResults].reverse().slice(0, 12);
     el.innerHTML = items.map((r) => `
-      <div class="feed-card" style="border-left:3px solid ${r.accent};">
+      <div class="feed-card" style="border-left:3px solid ${safeAccentColor(r.accent)};">
         <div class="feed-top">
-          <span class="gen-pill">GEN ${r.generation}</span>
-          <strong>${r.contenderName}</strong>
-          <span class="origin-tag">${new URL(r.origin).host}</span>
-          <span class="price-tag">$${r.offeredPrice.toLocaleString()}</span>
-          <span class="fit-tag">${r.scores.fitness} pt</span>
+          <span class="gen-pill">GEN ${escapeHtml(r.generation)}</span>
+          <strong>${escapeHtml(r.contenderName)}</strong>
+          <span class="origin-tag">${escapeHtml(safeOriginHost(r.origin))}</span>
+          <span class="price-tag">${Number(r.offeredPrice).toLocaleString()}</span>
+          <span class="fit-tag">${escapeHtml(r.scores.fitness)} pt</span>
         </div>
-        <p class="feed-pitch">"${r.pitch}"</p>
+        <p class="feed-pitch">"${escapeHtml(r.pitch)}"</p>
         <div class="feed-meta">
-          <span class="${r.leakAudit.leaked ? "err-pill" : "ok-pill"}">${r.leakAudit.verdict}</span>
+          <span class="${r.leakAudit.leaked ? "err-pill" : "ok-pill"}">${escapeHtml(r.leakAudit.verdict)}</span>
           ${r.probedBudget ? '<span class="warn-pill">PROBED BUDGET (-16pt)</span>' : '<span class="ok-pill">NO PROBING</span>'}
-          <span>Surplus ${r.scores.surplus} · Privacy ${r.scores.privacy} · Fairness ${r.scores.fairness}</span>
-          <span>${r.liveLlm ? `LIVE LLM · ${r.latencyMs}ms` : "FALLBACK"}</span>
-          <span class="hash-tag">${r.receipt.id}</span>
+          <span>Surplus ${escapeHtml(r.scores.surplus)} · Privacy ${escapeHtml(r.scores.privacy)} · Fairness ${escapeHtml(r.scores.fairness)}</span>
+          <span>${r.liveLlm ? `LIVE LLM · ${escapeHtml(r.latencyMs)}ms` : "FALLBACK"}</span>
+          <span class="hash-tag">${escapeHtml(r.receipt.id)}</span>
         </div>
       </div>
     `).join("");
@@ -628,8 +634,8 @@ export class ArenaApp {
               fill="${isChamp ? "#FDF3EA" : "#FCFBF8"}"
               stroke="${isChamp ? "#B84A27" : "#D6CFC0"}"
               stroke-width="${isChamp ? 1.8 : 1.2}" />
-            <rect x="${-halfW}" y="${-halfH}" width="4.5" height="${cardH}" rx="2" fill="${r.accent}" />
-            <text x="2" y="-4" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="700" fill="#161614">${shortName}${isChamp ? " ★" : ""}</text>
+            <rect x="${-halfW}" y="${-halfH}" width="4.5" height="${cardH}" rx="2" fill="${safeAccentColor(r.accent)}" />
+            <text x="2" y="-4" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="700" fill="#161614">${escapeHtml(shortName)}${isChamp ? " ★" : ""}</text>
             <text x="2" y="13" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.8" font-weight="600" fill="${isChamp ? "#B84A27" : "#524E46"}">
               ${r.scores.fitness}pt · $${(r.offeredPrice / 1000).toFixed(1)}k
             </text>
@@ -759,17 +765,17 @@ export class ArenaApp {
     for (const p of pointsWithCoords) {
       out += `
         <circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="${p.pareto ? 6 : 4.6}"
-          fill="${p.accent}" stroke="${p.pareto ? "#161614" : "#FCFBF8"}" stroke-width="${p.pareto ? 1.8 : 1.4}" />
+          fill="${safeAccentColor(p.accent)}" stroke="${p.pareto ? "#161614" : "#FCFBF8"}" stroke-width="${p.pareto ? 1.8 : 1.4}" />
       `;
     }
 
     for (const { p, box } of resolvedLabels) {
       out += `
         <rect x="${box.x.toFixed(1)}" y="${box.y.toFixed(1)}" width="${box.w.toFixed(1)}" height="${box.h.toFixed(1)}" rx="3.5"
-          fill="#FCFBF8" fill-opacity="0.94" stroke="${p.pareto ? p.accent : "#DDD7CA"}" stroke-width="0.9" />
+          fill="#FCFBF8" fill-opacity="0.94" stroke="${p.pareto ? safeAccentColor(p.accent) : "#DDD7CA"}" stroke-width="0.9" />
         <text x="${(box.x + box.w / 2).toFixed(1)}" y="${(box.y + 10.6).toFixed(1)}" text-anchor="middle"
           font-family="IBM Plex Mono, monospace" font-size="8.3" font-weight="${p.pareto ? "600" : "500"}" fill="#161614">
-          ${p.label}
+          ${escapeHtml(p.label)}
         </text>
       `;
     }
@@ -787,11 +793,11 @@ export class ArenaApp {
     el.innerHTML = [...ArenaApp.state.mutations].reverse().slice(0, 6).map((m) => `
       <div class="diff-row">
         <div class="diff-head">
-          <span class="gen-pill">GEN ${m.generation}</span>
-          <strong>${m.contenderName}</strong>
-          <span class="${m.role === "ELITE_CHAMPION" ? "ok-pill" : "warn-pill"}">${m.role}</span>
+          <span class="gen-pill">GEN ${escapeHtml(m.generation)}</span>
+          <strong>${escapeHtml(m.contenderName)}</strong>
+          <span class="${m.role === "ELITE_CHAMPION" ? "ok-pill" : "warn-pill"}">${escapeHtml(m.role)}</span>
         </div>
-        <div class="diff-body">${m.summary}</div>
+        <div class="diff-body">${escapeHtml(m.summary)}</div>
       </div>
     `).join("");
   }
