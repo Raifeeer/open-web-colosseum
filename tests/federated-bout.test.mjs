@@ -15,6 +15,7 @@ import {
 } from "../sites/arena/outbound-guard.js";
 import {
   invokeVendorBridge,
+  probeExternalSiteBridge,
   runFederatedNegotiationTurn,
   runFederatedGeneration,
   validateBridgeQuote,
@@ -24,6 +25,10 @@ import { registerActions as registerApexBridge } from "../sites/apex-supply/brid
 import { registerActions as registerVelvetBridge } from "../sites/velvet-broker/bridge/bridge-actions.js";
 import { registerActions as registerIroncladBridge } from "../sites/ironclad-vault/bridge/bridge-actions.js";
 import { stageAllSites } from "../scripts/stage-deploy.mjs";
+import { spawn } from "node:child_process";
+import net from "node:net";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const CONTENDERS = [
   {
@@ -394,5 +399,185 @@ test("Deploy staging isolates public/ assets so /sites, /tests, /server, /docs, 
     }
   } finally {
     await fs.rm(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+
+// ---------------------------------------------------------------------------
+// Real wire-format protocol test.
+// Earlier tests injected a simulated invokeBridge that called the vendor action
+// directly, so a field mismatch (Arena sent `action`, bridge reads `name`) and a
+// catalog-shape mismatch (bridge returns an array, Arena read `catalog.actions`)
+// slipped through. This test drives the REAL ActionBridgeClient over postMessage
+// against the REAL partner /bridge/action-bridge.html pages in headless Chromium.
+// ---------------------------------------------------------------------------
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const LOCAL_PORTS = { arena: 4100, apex: 4101, velvet: 4102, ironclad: 4103 };
+
+function portOpen(port) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: "127.0.0.1", port });
+    sock.once("connect", () => { sock.destroy(); resolve(true); });
+    sock.once("error", () => resolve(false));
+  });
+}
+
+async function loadPlaywright() {
+  const candidates = [
+    "playwright",
+    "/workspace/owc-video-record/node_modules/playwright/index.mjs",
+  ];
+  for (const c of candidates) {
+    try {
+      return await import(c);
+    } catch {
+      // try next
+    }
+  }
+  return null;
+}
+
+function findChrome() {
+  const fromEnv = process.env.OWC_CHROME_PATH;
+  for (const p of [fromEnv, "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"]) {
+    if (p && existsSync(p)) return p;
+  }
+  return null;
+}
+
+test("Real bridge wire format: invokeVendorBridge sends `name`, partner bridges return live quotes, and probe reads the array catalog", async (t) => {
+  const pw = await loadPlaywright();
+  const chrome = findChrome();
+  if (!pw || !chrome) {
+    if (process.env.OWC_REQUIRE_BROWSER_TESTS === "1") {
+      assert.fail("Playwright and Chrome are required for the real bridge wire-format test");
+    }
+    t.skip("Playwright/Chrome not available; real bridge wire-format test skipped");
+    return;
+  }
+
+  let devServer = null;
+  const alreadyUp = (await Promise.all(Object.values(LOCAL_PORTS).map(portOpen))).every(Boolean);
+  if (!alreadyUp) {
+    devServer = spawn(process.execPath, [path.join(REPO_ROOT, "server", "dev-server.mjs")], {
+      cwd: REPO_ROOT,
+      stdio: "ignore",
+    });
+    for (let i = 0; i < 50; i++) {
+      if ((await Promise.all(Object.values(LOCAL_PORTS).map(portOpen))).every(Boolean)) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+
+  const browser = await pw.chromium.launch({ headless: true, executablePath: chrome });
+  try {
+    const page = await browser.newPage();
+    const pageErrors = [];
+    page.on("pageerror", (e) => pageErrors.push(String(e.message)));
+    await page.goto(`http://127.0.0.1:${LOCAL_PORTS.arena}/`, { waitUntil: "domcontentloaded" });
+
+    const vendors = [
+      { origin: `http://127.0.0.1:${LOCAL_PORTS.apex}`, prefix: "APX-2026-" },
+      { origin: `http://127.0.0.1:${LOCAL_PORTS.velvet}`, prefix: "VLV-2026-" },
+      { origin: `http://127.0.0.1:${LOCAL_PORTS.ironclad}`, prefix: "IRN-2026-" },
+    ];
+
+    const out = await page.evaluate(async ({ vendors }) => {
+      const engine = await import("/evolution-engine.js");
+      const { ActionBridgeClient } = await import("/runtime/action-transport.js");
+
+      // Record every MessagePort payload the Arena posts to a bridge.
+      const posted = [];
+      const origPost = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function (msg, ...rest) {
+        try { posted.push(JSON.parse(JSON.stringify(msg))); } catch { /* ignore */ }
+        return origPost.call(this, msg, ...rest);
+      };
+
+      const rfp = engine.buildPublicRfp
+        ? engine.buildPublicRfp({ scenario: { id: "compute_cluster", anchorAskUsd: 22000 }, generation: 0, round: 1 })
+        : { scenario: "compute_cluster", generation: 0, round: 1, quantity: 1 };
+
+      const results = [];
+      for (const v of vendors) {
+        const start = posted.length;
+        try {
+          const quote = await engine.invokeVendorBridge({ origin: v.origin, args: rfp, timeoutMs: 10000 });
+          results.push({ origin: v.origin, ok: true, quote, sent: posted.slice(start) });
+        } catch (err) {
+          results.push({ origin: v.origin, ok: false, error: String(err?.message || err), sent: posted.slice(start) });
+        }
+      }
+
+      const probes = [];
+      for (const v of vendors) {
+        probes.push(await engine.probeExternalSiteBridge(v.origin, { timeoutMs: 8000 }));
+      }
+
+      // Raw catalog shape straight from the real ActionBridgeClient.
+      const c = new ActionBridgeClient(`${vendors[0].origin}/bridge/action-bridge.html`, vendors[0].origin);
+      await c.connect(false);
+      const rawCatalog = await c.request("catalog", {});
+      c.dispose();
+
+      // Regression guard: the legacy `action` field must be rejected by the real bridge.
+      const c2 = new ActionBridgeClient(`${vendors[0].origin}/bridge/action-bridge.html`, vendors[0].origin);
+      await c2.connect(false);
+      let legacyError = null;
+      try {
+        await c2.request("execute", { action: "generate_quote", requestId: `legacy-${Date.now()}`, args: rfp, slyData: {} });
+      } catch (err) {
+        legacyError = String(err?.message || err);
+      }
+      c2.dispose();
+
+      // Object-shaped catalog ({ actions: [...] }) must still be understood.
+      const objectProbe = await engine.probeExternalSiteBridge(vendors[0].origin, {
+        timeoutMs: 8000,
+        bridgeClientFactory: () => ({
+          connect: async () => {},
+          request: async () => ({ actions: [{ name: "get_catalog" }, { name: "generate_quote" }] }),
+          dispose: () => {},
+        }),
+      });
+
+      return {
+        results,
+        probes,
+        rawCatalogIsArray: Array.isArray(rawCatalog),
+        rawCatalogNames: Array.isArray(rawCatalog) ? rawCatalog.map((a) => a?.name) : null,
+        legacyError,
+        objectProbe,
+      };
+    }, { vendors });
+
+    assert.equal(out.rawCatalogIsArray, true, "bridge catalog response is an array");
+    assert.deepEqual([...out.rawCatalogNames].sort(), ["generate_quote", "get_catalog"]);
+
+    for (let i = 0; i < vendors.length; i++) {
+      const v = vendors[i];
+      const r = out.results[i];
+      assert.equal(r.ok, true, `invokeVendorBridge failed on ${v.origin}: ${r.error || ""}`);
+      const exec = r.sent.filter((m) => m && m.type === "execute");
+      assert.equal(exec.length, 1, `exactly one execute message to ${v.origin}`);
+      assert.equal(exec[0].name, "generate_quote", "execute payload must carry `name`");
+      assert.equal(Object.hasOwn(exec[0], "action"), false, "execute payload must not rely on legacy `action`");
+      assert.ok(String(r.quote.quote_id).startsWith(v.prefix), `quote_id ${r.quote.quote_id} from ${v.origin}`);
+      assert.equal(r.quote.vendor_origin, v.origin);
+      assert.equal(r.quote.execution_mode, "live_cross_origin_bridge");
+
+      const p = out.probes[i];
+      assert.equal(p.ok, true, `probe failed on ${v.origin}: ${p.error || ""}`);
+      assert.equal(p.hasGenerateQuote, true, `probe must detect generate_quote from array catalog on ${v.origin}`);
+      assert.ok(p.actions.includes("generate_quote"));
+    }
+
+    assert.match(String(out.legacyError), /not exposed/i, "legacy `action` field is rejected by the real bridge");
+    assert.equal(out.objectProbe.hasGenerateQuote, true, "object-shaped catalog still detected");
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await browser.close();
+    if (devServer) devServer.kill("SIGTERM");
   }
 });

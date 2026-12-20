@@ -173,7 +173,8 @@ export async function invokeVendorBridge({
     const requestId = `owc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const result = await withTimeout(
       client.request("execute", {
-        action,
+        // Wire format of nsdeploy-actions-v1: the receiving bridge looks up request.name.
+        name: action,
         requestId,
         args,
         slyData: {},
@@ -204,7 +205,9 @@ export async function probeExternalSiteBridge(originUrl, { timeoutMs = 8000, bri
   try {
     await withTimeout(client.connect(false), timeoutMs, `probe handshake ${targetOrigin}`);
     const catalog = await withTimeout(client.request("catalog", {}), timeoutMs, `probe catalog ${targetOrigin}`);
-    const actions = Array.isArray(catalog?.actions) ? catalog.actions : [];
+    // The bridge answers "catalog" with an array of action descriptors; accept { actions: [...] } too.
+    const rawActions = Array.isArray(catalog) ? catalog : Array.isArray(catalog?.actions) ? catalog.actions : [];
+    const actions = rawActions.map((a) => (typeof a === "string" ? { name: a } : a)).filter((a) => a && typeof a === "object");
     const hasGenerateQuote = actions.some((a) => a?.name === "generate_quote");
     return {
       ok: true,
