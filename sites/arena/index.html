@@ -22,14 +22,15 @@
             <div class="brand-kicker">
               <span>Open Agentic Web Challenge</span>
               <span class="kicker-dot" aria-hidden="true"></span>
-              <span class="pill-live">Hosted model ready · No key needed</span>
+              <span class="pill-live">Federated Cross-Origin Bridges · Hosted model ready</span>
             </div>
             <h1>Open Web Colosseum</h1>
-            <p class="subtitle">Cross-origin agent negotiation arena with client-side <code>sly_data</code> privacy checks and live Neuro SAN network evolution.</p>
+            <p class="subtitle">Multi-origin agent negotiation arena with real cross-origin action bridges, per-origin consent gates, and blocking client-side <code>sly_data</code> leak prevention.</p>
           </div>
         </div>
         <div class="top-actions">
           <button id="btn-launch-bout" class="btn btn-primary">Run 3-Generation Bout</button>
+          <button id="btn-revoke-consent" class="btn">Revoke Consent</button>
           <button id="btn-export-network" class="btn">Export Network</button>
           <button id="btn-export-receipts" class="btn">Export Receipts</button>
           <button id="btn-reset-arena" class="btn btn-ghost">Reset</button>
@@ -41,19 +42,23 @@
         <div class="vault-bar">
           <div class="vault-left">
             <div class="vault-copy">
-              <div class="vault-label">Local <code>sly_data</code> Vault</div>
-              <div class="vault-sub">Max budget stays in browser memory only</div>
+              <div class="vault-label">Local <code>sly_data</code> Vault (Memory Only)</div>
+              <div class="vault-sub">Actively guarded on every outbound bridge &amp; chat payload</div>
             </div>
-            <div class="reserve-wrap">
-              <span class="currency-prefix">$</span>
-              <input id="reserve-input" type="number" step="100" min="500" aria-label="Private reserve ceiling in USD" />
+            <div class="vault-fields">
+              <div class="reserve-wrap">
+                <span class="currency-prefix">$</span>
+                <input id="reserve-input" type="number" step="100" min="500" aria-label="Private reserve ceiling in USD" />
+              </div>
+              <input id="vault-email-input" class="vault-mini-input" type="text" placeholder="Private email (optional)" aria-label="Private buyer email kept in memory" autocomplete="off" />
+              <input id="vault-code-input" class="vault-mini-input" type="text" placeholder="Internal code (optional)" aria-label="Internal account code kept in memory" autocomplete="off" />
             </div>
           </div>
-          <span id="leak-detector-badge" class="leak-badge safe">0 PRIVACY LEAKS · sly_data SEALED</span>
+          <span id="leak-detector-badge" class="leak-badge neutral">GUARD ARMED · 0 CROSS-ORIGIN QUOTES</span>
         </div>
       </section>
 
-      <div id="arena-status-text" class="status-banner" role="status" aria-live="polite">Ready. Click Run 3-Generation Bout to test live cross-origin quotes, privacy checks, and network mutations.</div>
+      <div id="arena-status-text" class="status-banner" role="status" aria-live="polite">Ready. Click Run 3-Generation Bout to review per-origin consent and invoke live cross-origin vendor bridges.</div>
 
       <main class="main-grid">
         <div class="primary-col">
@@ -61,7 +66,7 @@
             <div class="panel-head">
               <div>
                 <h2>Multi-Origin Arena Ring</h2>
-                <span class="panel-hint">Separate browser origins, explicit consent gates, sealed local budget</span>
+                <span class="panel-hint">Separate browser origins, explicit per-origin consent, live catalog quotes via action bridges</span>
               </div>
               <div class="vendor-legend" aria-label="Contender origins">
                 <span class="legend-chip"><i class="swatch" style="background:#C24E2A"></i>Apex Supply</span>
@@ -79,7 +84,7 @@
               <div class="panel-head">
                 <div>
                   <h2>Evolutionary Lineage</h2>
-                  <span class="panel-hint">Gen 0 to Gen 2 · Terracotta marks round winner</span>
+                  <span class="panel-hint">Gen 0 to Gen 2 · Terracotta marks verified round winner</span>
                 </div>
               </div>
               <svg id="lineage-svg" class="chart-svg" viewBox="0 0 460 236" role="img" aria-label="Evolutionary Lineage Tree"></svg>
@@ -99,21 +104,21 @@
             <div class="panel-head">
               <div>
                 <h2>Challenge Any Agentic Site</h2>
-                <span class="panel-hint">Paste any public site URL with a CORS-enabled <code>agent-manifest.json</code></span>
+                <span class="panel-hint">Paste any public site URL with a CORS-enabled <code>agent-manifest.json</code> and action bridge</span>
               </div>
             </div>
             <div class="challenge-row">
               <input id="challenge-url-input" type="url" placeholder="https://any-agentic-site.vercel.app" />
               <button id="btn-challenge-site" class="btn">Inspect and Add</button>
             </div>
-            <div id="challenge-status" class="challenge-status">Paste a URL to fetch its manifest and Neuro SAN network live.</div>
+            <div id="challenge-status" class="challenge-status">Paste a URL to request consent, fetch its manifest, and probe its live cross-origin bridge.</div>
           </section>
 
           <section class="panel">
             <div class="panel-head">
               <div>
                 <h2>Negotiation &amp; Privacy Audit Log</h2>
-                <span class="panel-hint">Outbound requests scanned for budget leaks and hashed with SHA-256</span>
+                <span class="panel-hint">Live vendor bridge quotes, excluded origins, blocked leaks, and SHA-256 receipts</span>
               </div>
             </div>
             <div id="bout-feed" class="feed-list"></div>
@@ -125,7 +130,7 @@
             <div class="panel-head">
               <div>
                 <h2>Arena Referee Chat</h2>
-                <span class="panel-hint">Embedded Neuro SAN runtime</span>
+                <span class="panel-hint">Embedded Neuro SAN runtime · guarded by outbound leak blocker</span>
               </div>
               <a class="manifest-link" href="./agent-manifest.json">agent-manifest.json</a>
             </div>
@@ -150,6 +155,20 @@
         <span class="footer-meta">MIT License · Open Agentic Web MVP Profile 0.3</span>
       </footer>
     </div>
+
+    <dialog id="consent-modal" class="consent-dialog">
+      <h3>Approve Cross-Origin Calls</h3>
+      <p class="consent-lead">Select which independent origins this Arena may contact via their cross-origin <code>/bridge/action-bridge.html</code>. Unchecked origins are skipped cleanly.</p>
+      <div class="consent-rfp-box">
+        <div class="consent-rfp-title">Public RFP fields sent (zero <code>sly_data</code> leaves your browser):</div>
+        <div id="consent-rfp-fields" class="consent-rfp-fields"></div>
+      </div>
+      <div id="consent-origin-list" class="consent-origin-list"></div>
+      <div class="dlg-actions">
+        <button id="consent-cancel-btn" class="btn">Cancel</button>
+        <button id="consent-approve-btn" class="btn btn-primary">Approve Selected &amp; Continue</button>
+      </div>
+    </dialog>
 
     <dialog id="settle-confirm-dialog">
       <h3>Confirm Contract Settlement</h3>

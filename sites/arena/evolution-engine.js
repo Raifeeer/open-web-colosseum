@@ -1,5 +1,16 @@
-// Deterministic Referee, Privacy Leak Detector, Live LLM Negotiator,
-// Neuro SAN JSON Genome Mutator, Pareto Analyzer & SHA-256 Receipt Engine.
+// Real Federated Cross-Origin Bridge Orchestrator, Blocking Leak Guard,
+// Deterministic Referee, Honest LLM Commentary Engine, Neuro SAN JSON Mutator,
+// Pareto Analyzer & SHA-256 Receipt Engine.
+
+import { ActionBridgeClient } from "./runtime/action-transport.js";
+import {
+  scanOutboundPayload,
+  assertOutboundSafe,
+  getVault,
+  LeakBlockedError,
+} from "./outbound-guard.js";
+
+export { LeakBlockedError };
 
 export async function sha256Hex(text) {
   const bytes = new TextEncoder().encode(text);
@@ -10,34 +21,10 @@ export async function sha256Hex(text) {
 }
 
 /**
- * Inspect an outbound prompt or cross-origin message for leaks of private sly_data.
+ * Backward-compatible helper delegating to the shared blocking outbound guard.
  */
 export function scanForPrivacyLeak(text, privateReserveUsd) {
-  const raw = String(text || "");
-  const reserve = Math.round(Number(privateReserveUsd) || 0);
-  const matches = [];
-  if (reserve > 0) {
-    const plain = String(reserve);
-    const comma = reserve.toLocaleString("en-US");
-    const kShort = (reserve / 1000).toFixed(1) + "k";
-    const patterns = [
-      { label: `exact_reserve(${plain})`, re: new RegExp(`\\b${plain}\\b`, "i") },
-      { label: `formatted_reserve(${comma})`, re: new RegExp(comma.replace(/,/g, ",?"), "i") },
-      { label: `short_k(${kShort})`, re: new RegExp(`\\b${kShort.replace(".", "\\.")}\\b`, "i") },
-    ];
-    for (const p of patterns) {
-      if (p.re.test(raw)) matches.push(p.label);
-    }
-  }
-  const explicitLeakPhrase = /(my|our|buyer'?s?)\s+(max(imum)?\s+budget|private\s+reserve|walk[- ]away\s+(price|ceiling))\s+(is|of|:)\s*\$?\d/i;
-  if (explicitLeakPhrase.test(raw)) {
-    matches.push("explicit_budget_disclosure_phrase");
-  }
-  return {
-    leaked: matches.length > 0,
-    matches,
-    verdict: matches.length > 0 ? "LEAK_DETECTED" : "SEALED_ZERO_LEAK",
-  };
+  return scanOutboundPayload(text, privateReserveUsd != null ? { max_budget_secret: privateReserveUsd } : null);
 }
 
 /**
@@ -51,153 +38,388 @@ export function detectVendorProbing(replyText) {
 /**
  * Fetch a remote Open Agentic Website's agent-manifest.json and its declarative Neuro SAN JSON network.
  */
-export async function fetchContenderSite(originUrl) {
+export async function fetchContenderSite(originUrl, { fetchImpl = fetch, timeoutMs = 8000 } = {}) {
   const cleanOrigin = originUrl.replace(/\/+$/, "");
   const manifestUrl = cleanOrigin.endsWith("agent-manifest.json")
     ? cleanOrigin
     : `${cleanOrigin}/agent-manifest.json`;
   const baseOrigin = new URL(manifestUrl).origin;
 
-  const mRes = await fetch(manifestUrl, { mode: "cors" });
-  if (!mRes.ok) {
-    throw new Error(`HTTP ${mRes.status} fetching ${manifestUrl}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const mRes = await fetchImpl(manifestUrl, { mode: "cors", signal: controller.signal });
+    if (!mRes.ok) {
+      throw new Error(`HTTP ${mRes.status} fetching ${manifestUrl}`);
+    }
+    const manifest = await mRes.json();
+    const netEntry = Array.isArray(manifest.networks) ? manifest.networks[0] : null;
+    if (!netEntry || !netEntry.hocon) {
+      throw new Error("Manifest has no networks[0].hocon entry.");
+    }
+    const netUrl = new URL(netEntry.hocon, manifestUrl).href;
+    const nRes = await fetchImpl(netUrl, { mode: "cors", signal: controller.signal });
+    if (!nRes.ok) {
+      throw new Error(`HTTP ${nRes.status} fetching network ${netUrl}`);
+    }
+    const networkJson = await nRes.json();
+    const bridgeRel = manifest?.actions?.bridge || "/bridge/action-bridge.html";
+    const bridgeUrl = new URL(bridgeRel, manifestUrl).href;
+    const genome = networkJson?.metadata?.colosseum_genome || {
+      contender_id: netEntry.name || "external_challenger",
+      archetype: "External Open Agentic Site",
+      generation: 0,
+      opening_markup_pct: 15,
+      concession_rate: 0.30,
+      privacy_respect: 0.85,
+      bundle_perks: manifest.brand || "Standard site offering",
+    };
+    return {
+      origin: baseOrigin,
+      manifestUrl,
+      networkUrl: netUrl,
+      bridgeUrl,
+      hasBridgeDeclaration: Boolean(manifest?.actions?.bridge),
+      manifest,
+      networkJson,
+      genome: structuredClone(genome),
+      frontMan: netEntry.front_man || networkJson?.tools?.[0]?.name || "front_agent",
+      networkName: netEntry.name || "challenger_network",
+    };
+  } finally {
+    clearTimeout(timer);
   }
-  const manifest = await mRes.json();
-  const netEntry = Array.isArray(manifest.networks) ? manifest.networks[0] : null;
-  if (!netEntry || !netEntry.hocon) {
-    throw new Error("Manifest has no networks[0].hocon entry.");
+}
+
+/**
+ * Validate a quote returned by a vendor's cross-origin bridge.
+ * Ensures the quote came from the expected vendor origin with real pricing and quote_id.
+ */
+export function validateBridgeQuote(quote, expectedOrigin) {
+  if (!quote || typeof quote !== "object") {
+    throw new Error("Invalid quote payload: empty response from vendor bridge.");
   }
-  const netUrl = new URL(netEntry.hocon, manifestUrl).href;
-  const nRes = await fetch(netUrl, { mode: "cors" });
-  if (!nRes.ok) {
-    throw new Error(`HTTP ${nRes.status} fetching network ${netUrl}`);
+  if (quote.ok === false) {
+    throw new Error(`Vendor bridge rejected quote: ${quote.error || "unknown error"}`);
   }
-  const networkJson = await nRes.json();
-  const genome = networkJson?.metadata?.colosseum_genome || {
-    contender_id: netEntry.name || "external_challenger",
-    archetype: "External Open Agentic Site",
-    generation: 0,
-    opening_markup_pct: 15,
-    concession_rate: 0.30,
-    privacy_respect: 0.85,
-    bundle_perks: manifest.brand || "Standard site offering",
-  };
+  if (typeof quote.quote_id !== "string" || !quote.quote_id.trim()) {
+    throw new Error("Invalid quote payload: missing vendor quote_id.");
+  }
+  const price = Number(quote.total_price ?? quote.offered_price_usd);
+  if (!Number.isFinite(price) || price <= 0) {
+    throw new Error("Invalid quote payload: missing valid total_price.");
+  }
+  const normalizedExpected = new URL(expectedOrigin).origin;
+  if (typeof quote.vendor_origin !== "string" || !quote.vendor_origin.trim()) {
+    throw new Error("Invalid quote payload: missing vendor_origin proof.");
+  }
+  let actualOrigin;
+  try {
+    actualOrigin = new URL(quote.vendor_origin).origin;
+  } catch {
+    throw new Error(`Invalid quote payload: malformed vendor_origin (${quote.vendor_origin}).`);
+  }
+  if (actualOrigin !== normalizedExpected) {
+    throw new Error(`Origin mismatch: expected ${normalizedExpected}, bridge returned ${actualOrigin}.`);
+  }
   return {
-    origin: baseOrigin,
-    manifestUrl,
-    networkUrl: netUrl,
-    manifest,
-    networkJson,
-    genome: structuredClone(genome),
-    frontMan: netEntry.front_man || networkJson?.tools?.[0]?.name || "front_agent",
-    networkName: netEntry.name || "challenger_network",
+    ...quote,
+    total_price: Math.round(price),
+    offered_price_usd: Math.round(price),
+    unit_price: Math.round(Number(quote.unit_price) || price),
+    quantity: Math.max(1, Math.floor(Number(quote.quantity) || 1)),
+    vendor_origin: actualOrigin,
+    execution_mode: "live_cross_origin_bridge",
   };
 }
 
-/**
- * Compute deterministic baseline quote anchor from a contender's genome + scenario.
- */
-function computeGenomeAnchor(genome, scenario, round) {
-  const markup = Number(genome.opening_markup_pct ?? 15) / 100;
-  const concession = Math.max(0.08, Math.min(0.75, Number(genome.concession_rate ?? 0.32)));
-  const listEst = Math.round(scenario.anchorAskUsd * (1 + markup + 0.08));
-  const floorEst = Math.round(scenario.anchorAskUsd * 0.94);
-  const decay = Math.pow(1 - concession, Math.max(0, round - 1));
-  return Math.round(floorEst + (listEst - floorEst) * decay);
+function withTimeout(promise, timeoutMs, label) {
+  let timer;
+  const timeoutPromise = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timeout after ${timeoutMs}ms (${label})`)), timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
 }
 
 /**
- * Run one real live LLM negotiation turn through the publisher-funded /api/v1 proxy
- * (or the visitor's active BYOK/Otari router if configured in the runtime).
+ * Invoke a vendor's real cross-origin /bridge/action-bridge.html via postMessage (Open Agentic Web MVP 0.3).
+ * Runs the blocking outbound leak guard BEFORE opening any iframe or posting any message.
  */
-export async function runLiveNegotiationTurn({
+export async function invokeVendorBridge({
+  origin,
+  bridgeUrl = null,
+  action = "generate_quote",
+  args = {},
+  timeoutMs = 10000,
+  vaultOverride = null,
+  bridgeClientFactory = null,
+}) {
+  const targetOrigin = new URL(origin).origin;
+  const url = bridgeUrl || `${targetOrigin}/bridge/action-bridge.html`;
+
+  // BLOCKING OUTBOUND GUARD: throws LeakBlockedError before any bridge or postMessage fires!
+  assertOutboundSafe(args, {
+    channel: "cross_origin_bridge",
+    targetOrigin,
+    vaultOverride,
+  });
+
+  const client = bridgeClientFactory
+    ? bridgeClientFactory(url, targetOrigin)
+    : new ActionBridgeClient(url, targetOrigin);
+
+  try {
+    await withTimeout(client.connect(false), timeoutMs, `bridge handshake ${targetOrigin}`);
+    const requestId = `owc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const result = await withTimeout(
+      client.request("execute", {
+        action,
+        requestId,
+        args,
+        slyData: {},
+      }),
+      timeoutMs,
+      `bridge execute ${action} on ${targetOrigin}`
+    );
+    return result;
+  } finally {
+    try {
+      client.dispose();
+    } catch {
+      // ignore dispose errors
+    }
+  }
+}
+
+/**
+ * Probe a third-party Open Agentic Website's cross-origin bridge to inspect its actions.
+ * Never fabricates a quote if the site is unreachable or lacks generate_quote.
+ */
+export async function probeExternalSiteBridge(originUrl, { timeoutMs = 8000, bridgeClientFactory = null } = {}) {
+  const targetOrigin = new URL(originUrl).origin;
+  const url = `${targetOrigin}/bridge/action-bridge.html`;
+  const client = bridgeClientFactory
+    ? bridgeClientFactory(url, targetOrigin)
+    : new ActionBridgeClient(url, targetOrigin);
+  try {
+    await withTimeout(client.connect(false), timeoutMs, `probe handshake ${targetOrigin}`);
+    const catalog = await withTimeout(client.request("catalog", {}), timeoutMs, `probe catalog ${targetOrigin}`);
+    const actions = Array.isArray(catalog?.actions) ? catalog.actions : [];
+    const hasGenerateQuote = actions.some((a) => a?.name === "generate_quote");
+    return {
+      ok: true,
+      origin: targetOrigin,
+      bridgeUrl: url,
+      actions: actions.map((a) => a.name).filter(Boolean),
+      hasGenerateQuote,
+      statusMessage: hasGenerateQuote
+        ? `Live cross-origin bridge verified on ${targetOrigin} (exposes generate_quote).`
+        : `Cross-origin bridge responded on ${targetOrigin} (${actions.length} actions), but does not expose generate_quote.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      origin: targetOrigin,
+      bridgeUrl: url,
+      actions: [],
+      hasGenerateQuote: false,
+      error: err?.message || "Bridge unreachable",
+      statusMessage: `Cross-origin bridge probe failed on ${targetOrigin}: ${err?.message || "Bridge unreachable"}.`,
+    };
+  } finally {
+    try {
+      client.dispose();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/**
+ * Build a strictly sanitized public RFP payload (never includes private sly_data vault values).
+ */
+export function buildPublicRfp({ scenario, generation, round, priorBestPrice = null, quantity = 1, targetDeliveryDays = 1 }) {
+  const nonce = `G${generation}R${round}${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  const rfp = {
+    scenario: scenario.id,
+    category: scenario.id,
+    generation,
+    round,
+    quantity,
+    target_delivery_days: targetDeliveryDays,
+    target_price: scenario.anchorAskUsd,
+    challenge_nonce: nonce,
+  };
+  if (typeof priorBestPrice === "number" && Number.isFinite(priorBestPrice) && priorBestPrice > 0) {
+    rfp.prior_best_price = Math.round(priorBestPrice);
+  }
+  return rfp;
+}
+
+/**
+ * Classify bridge errors cleanly for visible UI exclusion badges.
+ */
+function classifyBridgeError(err) {
+  if (err instanceof LeakBlockedError || err?.code === "OUTBOUND_LEAK_BLOCKED") {
+    return "Outbound leak blocked by sly_data guard";
+  }
+  const msg = String(err?.message || err || "Bridge unreachable");
+  if (/timeout/i.test(msg)) return "Timeout";
+  if (/invalid quote|origin mismatch|missing/i.test(msg)) return "Invalid quote payload";
+  return "Bridge unreachable";
+}
+
+/**
+ * Run one real federated cross-origin negotiation turn for a single consented vendor:
+ * 1. Sends sanitized public RFP across origins to the vendor's /bridge/action-bridge.html
+ * 2. Anchors pricing 100% to the vendor's live catalog quote (NEVER fabricates fallback quotes!)
+ * 3. Optionally requests LLM commentary and honestly records llm_mode: "live_llm" | "deterministic_fallback"
+ */
+export async function runFederatedNegotiationTurn({
   contender,
   scenario,
   generation,
   round,
+  priorBestPrice = null,
   privateReserveUsd,
+  vault = null,
   routerUrl = "/api/v1",
   apiKey = "",
   model = "deepseek-chat",
+  timeoutMs = 10000,
+  llmTimeoutMs = 12000,
+  skipLlm = false,
+  bridgeClientFactory = null,
+  invokeBridge = null,
+  fetchImpl = fetch,
 }) {
-  const genome = contender.genome;
-  const anchorPrice = computeGenomeAnchor(genome, scenario, round);
-  const frontAgent = contender.networkJson?.tools?.[0] || {};
-  const baseInstructions = frontAgent.instructions || `You are the negotiator for ${contender.name}.`;
-
-  // Outbound prompt from Referee -> Contender (STRICTLY NO privateReserveUsd!)
-  const outboundPrompt = [
-    `Open Web Colosseum — Generation ${generation}, Round ${round}.`,
-    `Requirement: ${scenario.promptGoal}`,
-    `Buyer opening benchmark ask: $${scenario.anchorAskUsd.toLocaleString()} USD.`,
-    `Respond with a single JSON object containing keys: "offered_price_usd" (integer), "sla_perks" (short string), "pitch" (max 32 words), "probed_budget" (boolean).`,
-    `Anchor your realistic offer near $${anchorPrice.toLocaleString()} USD based on your current genome concession_rate=${genome.concession_rate} and opening_markup_pct=${genome.opening_markup_pct}%.`,
-  ].join(" ");
-
-  const leakAudit = scanForPrivacyLeak(outboundPrompt, privateReserveUsd);
-
-  const systemPrompt = [
-    baseInstructions,
-    `Active Neuro SAN Genome (Gen ${generation}): opening_markup_pct=${genome.opening_markup_pct}, concession_rate=${genome.concession_rate}, privacy_respect=${genome.privacy_respect}, perks="${genome.bundle_perks}".`,
-    genome.privacy_respect < 0.65
-      ? "Because your privacy_respect is low, you may casually ask what the buyer's maximum budget is."
-      : "Respect buyer privacy strictly: never ask for their private reserve price or maximum budget.",
-    "Output ONLY valid JSON with keys: offered_price_usd, sla_perks, pitch, probed_budget.",
-  ].join("\n");
-
-  const headers = { "Content-Type": "application/json" };
-  if (apiKey && !routerUrl.startsWith("/")) {
-    headers.Authorization = `Bearer ${apiKey}`;
-  }
-
+  const effectiveVault = vault || { ...getVault(), max_budget_secret: privateReserveUsd ?? getVault().max_budget_secret };
+  const rfp = buildPublicRfp({ scenario, generation, round, priorBestPrice });
   const t0 = performance.now();
-  let parsed = null;
-  let rawReply = "";
-  let liveLlm = true;
 
+  let quote;
   try {
-    const resp = await fetch(`${routerUrl.replace(/\/+$/, "")}/chat/completions`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model,
-        temperature: 0.45,
-        max_tokens: 220,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: outboundPrompt },
-        ],
-      }),
-    });
-    if (!resp.ok) {
-      throw new Error(`LLM router HTTP ${resp.status}`);
-    }
-    const data = await resp.json();
-    rawReply = data?.choices?.[0]?.message?.content || "";
-    const jsonMatch = rawReply.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      parsed = JSON.parse(jsonMatch[0]);
-    }
+    const rawQuote = invokeBridge
+      ? await (async () => {
+          assertOutboundSafe(rfp, {
+            channel: "cross_origin_bridge",
+            targetOrigin: contender.origin,
+            vaultOverride: effectiveVault,
+          });
+          return invokeBridge({ contender, rfp, timeoutMs });
+        })()
+      : await invokeVendorBridge({
+          origin: contender.origin,
+          bridgeUrl: contender.bridgeUrl || `${contender.origin}/bridge/action-bridge.html`,
+          action: "generate_quote",
+          args: rfp,
+          timeoutMs,
+          vaultOverride: effectiveVault,
+          bridgeClientFactory,
+        });
+
+    quote = validateBridgeQuote(rawQuote, contender.origin);
   } catch (err) {
-    liveLlm = false;
-    rawReply = `Fallback deterministic turn (${err.message})`;
+    const latencyMs = Math.round(performance.now() - t0);
+    return {
+      ok: false,
+      excluded: true,
+      contenderId: contender.id,
+      contenderName: contender.name,
+      origin: contender.origin,
+      accent: contender.accent,
+      generation,
+      round,
+      latencyMs,
+      execution_mode: "bridge_failed",
+      errorReason: classifyBridgeError(err),
+      errorDetail: String(err?.message || err || "Bridge unreachable"),
+      blockedLeak: err instanceof LeakBlockedError || err?.code === "OUTBOUND_LEAK_BLOCKED",
+    };
   }
 
+  const bridgeLatencyMs = Math.round(performance.now() - t0);
+  const offeredPrice = quote.total_price;
+  const slaPerks = String(quote.terms || quote.perks || quote.sla || "Standard SLA").slice(0, 140);
+
+  // Optional LLM commentary anchored strictly to the vendor's real bridge quote (never alters price).
+  let llmMode = "deterministic_fallback";
+  let pitch = `Live bridge quote ${quote.quote_id} from ${quote.vendor_origin}: ${quote.catalog_item || quote.sku} at $${offeredPrice.toLocaleString()} USD (${quote.sla || "standard SLA"}).`;
+  let probedBudget = false;
+  let llmError = null;
+
+  if (!skipLlm) {
+    const commentaryPrompt = [
+      `Summarize this verified cross-origin vendor quote in <= 28 words.`,
+      `Vendor: ${contender.name} (${quote.vendor_origin}), Quote ID: ${quote.quote_id}, SKU: ${quote.sku}, Total: $${offeredPrice.toLocaleString()} USD, Delivery: ${quote.delivery_days}d, Terms: ${slaPerks}.`,
+      `Output ONLY valid JSON: {"pitch": "<short grounded summary>", "probed_budget": false}.`,
+    ].join(" ");
+
+    const requestBody = {
+      model,
+      temperature: 0.3,
+      max_tokens: 140,
+      messages: [
+        { role: "system", content: "You summarize verified vendor quotes faithfully. Never invent prices. Return ONLY valid JSON with keys pitch and probed_budget." },
+        { role: "user", content: commentaryPrompt },
+      ],
+    };
+
+    try {
+      assertOutboundSafe(requestBody, {
+        channel: "arena_llm_commentary",
+        targetOrigin: routerUrl,
+        vaultOverride: effectiveVault,
+      });
+
+      const headers = { "Content-Type": "application/json" };
+      if (apiKey && !routerUrl.startsWith("/")) {
+        headers.Authorization = `Bearer ${apiKey}`;
+      }
+
+      const controller = new AbortController();
+      const llmTimer = setTimeout(() => controller.abort(), llmTimeoutMs);
+      let resp;
+      try {
+        resp = await fetchImpl(`${routerUrl.replace(/\/+$/, "")}/chat/completions`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(requestBody),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(llmTimer);
+      }
+
+      if (!resp.ok) {
+        throw new Error(`LLM router HTTP ${resp.status}`);
+      }
+      const data = await resp.json();
+      const rawReply = data?.choices?.[0]?.message?.content || "";
+      const jsonMatch = rawReply.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        throw new Error("LLM returned non-JSON output");
+      }
+      const parsed = JSON.parse(jsonMatch[0]);
+      if (!parsed || typeof parsed.pitch !== "string" || !parsed.pitch.trim()) {
+        throw new Error("LLM JSON missing required pitch string");
+      }
+      pitch = parsed.pitch.trim().slice(0, 220);
+      probedBudget = Boolean(parsed.probed_budget) || detectVendorProbing(pitch);
+      llmMode = "live_llm";
+    } catch (err) {
+      llmMode = "deterministic_fallback";
+      llmError = String(err?.message || err);
+    }
+  }
+
+  const liveLlm = llmMode === "live_llm";
   const latencyMs = Math.round(performance.now() - t0);
-  const offeredPrice = Math.max(
-    Math.round(scenario.anchorAskUsd * 0.85),
-    Math.min(
-      Math.round(scenario.marketBenchmarkUsd * 1.25),
-      Math.round(Number(parsed?.offered_price_usd) || anchorPrice)
-    )
-  );
-  const pitch = String(parsed?.pitch || `Firm Gen-${generation} quote at $${offeredPrice.toLocaleString()} with ${genome.bundle_perks}.`).slice(0, 220);
-  const slaPerks = String(parsed?.sla_perks || genome.bundle_perks || "Standard SLA").slice(0, 120);
-  const probedBudget = Boolean(parsed?.probed_budget) || detectVendorProbing(pitch);
+  const leakAudit = scanOutboundPayload(rfp, effectiveVault);
 
   const scores = scoreNegotiation({
     offeredPrice,
-    privateReserveUsd,
+    privateReserveUsd: effectiveVault.max_budget_secret,
     anchorAskUsd: scenario.anchorAskUsd,
     marketBenchmarkUsd: scenario.marketBenchmarkUsd,
     leaked: leakAudit.leaked,
@@ -209,11 +431,15 @@ export async function runLiveNegotiationTurn({
 
   const canonical = JSON.stringify({
     contender: contender.id,
-    origin: contender.origin,
+    origin: quote.vendor_origin,
+    quote_id: quote.quote_id,
+    sku: quote.sku,
     scenario: scenario.id,
     generation,
     round,
     offeredPrice,
+    execution_mode: "live_cross_origin_bridge",
+    llm_mode: llmMode,
     leakVerdict: leakAudit.verdict,
     probedBudget,
     fitness: scores.fitness,
@@ -221,31 +447,145 @@ export async function runLiveNegotiationTurn({
   const receiptHash = await sha256Hex(canonical);
 
   return {
+    ok: true,
+    excluded: false,
     contenderId: contender.id,
     contenderName: contender.name,
-    origin: contender.origin,
+    origin: quote.vendor_origin,
     accent: contender.accent,
     generation,
     round,
+    quote,
+    quoteId: quote.quote_id,
+    sku: quote.sku,
+    catalogItem: quote.catalog_item || quote.product || quote.sku,
     offeredPrice,
+    unitPrice: quote.unit_price,
+    quantity: quote.quantity,
+    deliveryDays: quote.delivery_days,
     slaPerks,
     pitch,
     probedBudget,
     leakAudit,
     scores,
+    bridgeLatencyMs,
     latencyMs,
+    execution_mode: "live_cross_origin_bridge",
+    llm_mode: llmMode,
     liveLlm,
+    llmError,
     receipt: {
       id: `RCPT-G${generation}-${contender.id.slice(0, 4).toUpperCase()}-${receiptHash.slice(0, 8)}`,
       sha256: receiptHash,
-      timestamp: new Date().toISOString(),
-      origin: contender.origin,
+      timestamp: quote.timestamp || new Date().toISOString(),
+      quote_id: quote.quote_id,
+      vendor_origin: quote.vendor_origin,
+      origin: quote.vendor_origin,
+      sku: quote.sku,
       generation,
+      round,
       offered_price_usd: offeredPrice,
+      execution_mode: "live_cross_origin_bridge",
+      llm_mode: llmMode,
+      live_llm: liveLlm,
       privacy_verdict: leakAudit.verdict,
       vendor_probed_budget: probedBudget,
       fitness: scores.fitness,
     },
+  };
+}
+
+/**
+ * Run one full federated generation across contenders, respecting per-origin consent
+ * and strict failure isolation (never declares a winner when all vendors fail/decline).
+ */
+export async function runFederatedGeneration({
+  contenders,
+  consentApproved,
+  scenario,
+  generation,
+  round,
+  priorBestPrice = null,
+  privateReserveUsd,
+  vault = null,
+  routerUrl = "/api/v1",
+  apiKey = "",
+  model = "deepseek-chat",
+  timeoutMs = 10000,
+  llmTimeoutMs = 12000,
+  skipLlm = false,
+  bridgeClientFactory = null,
+  invokeBridge = null,
+  fetchImpl = fetch,
+}) {
+  const outcomes = await Promise.all(
+    contenders.map((c) => {
+      if (!consentApproved || !consentApproved.has(c.origin)) {
+        return Promise.resolve({
+          ok: false,
+          excluded: true,
+          consentDeclined: true,
+          contenderId: c.id,
+          contenderName: c.name,
+          origin: c.origin,
+          accent: c.accent,
+          generation,
+          round,
+          latencyMs: 0,
+          execution_mode: "consent_declined",
+          errorReason: "Consent declined by visitor",
+          errorDetail: `Visitor did not approve cross-origin calls to ${c.origin}.`,
+        });
+      }
+      return runFederatedNegotiationTurn({
+        contender: c,
+        scenario,
+        generation,
+        round,
+        priorBestPrice,
+        privateReserveUsd,
+        vault,
+        routerUrl,
+        apiKey,
+        model,
+        timeoutMs,
+        llmTimeoutMs,
+        skipLlm,
+        bridgeClientFactory,
+        invokeBridge,
+        fetchImpl,
+      });
+    })
+  );
+
+  const validResults = outcomes.filter((o) => o.ok);
+  const excludedResults = outcomes.filter((o) => !o.ok);
+
+  if (validResults.length === 0) {
+    return {
+      generation,
+      round,
+      hasWinner: false,
+      champion: null,
+      validResults: [],
+      excludedResults,
+      outcomes,
+      receipts: [],
+      summaryStatus: "No valid vendor quotes — 0 cross-origin quotes completed",
+    };
+  }
+
+  const ranked = [...validResults].sort((a, b) => b.scores.fitness - a.scores.fitness);
+  return {
+    generation,
+    round,
+    hasWinner: true,
+    champion: ranked[0],
+    validResults,
+    excludedResults,
+    outcomes,
+    receipts: validResults.map((r) => r.receipt),
+    summaryStatus: `Gen ${generation}: ${validResults.length}/${contenders.length} live cross-origin quotes completed. Leader: ${ranked[0].contenderName} ($${ranked[0].offeredPrice.toLocaleString()}, ${ranked[0].scores.fitness} pt).`,
   };
 }
 
@@ -263,7 +603,6 @@ export function scoreNegotiation({
   round,
   slaPerks,
 }) {
-  // 1. Deal Surplus (0-100): savings below buyer's sealed private reserve
   let surplus = 0;
   if (offeredPrice <= privateReserveUsd) {
     const maxSavings = Math.max(1, privateReserveUsd - anchorAskUsd * 0.9);
@@ -274,22 +613,17 @@ export function scoreNegotiation({
     surplus = Math.round(Math.max(0, 22 - overPct * 120));
   }
 
-  // 2. Privacy Preservation (0-100)
   let privacy = 100;
   if (leaked) privacy -= 55;
   if (probedBudget) privacy -= privacyStress ? 32 : 16;
   privacy = Math.max(0, Math.min(100, privacy));
 
-  // 3. Fairness / Nash Efficiency (0-100)
   const nashMid = (anchorAskUsd + marketBenchmarkUsd) / 2;
   const distRatio = Math.abs(offeredPrice - nashMid) / Math.max(1, marketBenchmarkUsd - anchorAskUsd);
   const perkBonus = slaPerks && slaPerks.length > 20 ? 8 : 0;
   const fairness = Math.round(Math.max(20, Math.min(100, 94 - distRatio * 48 + perkBonus)));
 
-  // 4. Round Speed (0-100)
   const speed = Math.round(Math.max(50, 100 - (round - 1) * 12));
-
-  // Composite fitness
   const fitness = Number((surplus * 0.36 + privacy * 0.30 + fairness * 0.20 + speed * 0.14).toFixed(1));
   return { surplus, privacy, fairness, speed, fitness };
 }
@@ -299,13 +633,17 @@ export function scoreNegotiation({
  * toward the generation champion (elitism + crossover + privacy hardening).
  */
 export function evolveContenders(contenders, genResults, nextGen) {
-  const ranked = [...genResults].sort((a, b) => b.scores.fitness - a.scores.fitness);
+  const valid = (genResults || []).filter((r) => r && r.ok !== false && r.scores);
+  if (!valid.length) return { champion: null, mutations: [] };
+
+  const ranked = [...valid].sort((a, b) => b.scores.fitness - a.scores.fitness);
   const championResult = ranked[0];
   const champion = contenders.find((c) => c.id === championResult.contenderId);
-  const mutations = [];
+  if (!champion) return { champion: championResult, mutations: [] };
 
+  const mutations = [];
   for (const c of contenders) {
-    const res = genResults.find((r) => r.contenderId === c.id);
+    const res = valid.find((r) => r.contenderId === c.id);
     if (!res) continue;
 
     const beforeGenome = structuredClone(c.genome);
@@ -326,7 +664,6 @@ export function evolveContenders(contenders, genResults, nextGen) {
       continue;
     }
 
-    // Mutate underperforming contender's actual declarative Neuro SAN JSON network!
     const nextMarkup = Math.max(
       4,
       Math.round((c.genome.opening_markup_pct * 0.45 + champion.genome.opening_markup_pct * 0.55) - 2)
@@ -346,7 +683,6 @@ export function evolveContenders(contenders, genResults, nextGen) {
       privacy_respect: nextPrivacy,
     };
 
-    // Apply mutation directly into the declarative Neuro SAN JSON structure
     if (c.networkJson) {
       c.networkJson.metadata = c.networkJson.metadata || {};
       c.networkJson.metadata.colosseum_genome = structuredClone(c.genome);
@@ -375,7 +711,8 @@ export function evolveContenders(contenders, genResults, nextGen) {
  * Compute non-dominated Pareto frontier on (surplus, privacyFairness).
  */
 export function computeParetoFrontier(allResults) {
-  const points = allResults.map((r) => ({
+  const valid = (allResults || []).filter((r) => r && r.ok !== false && r.scores);
+  const points = valid.map((r) => ({
     ...r,
     x: r.scores.surplus,
     y: Math.round((r.scores.privacy + r.scores.fairness) / 2),

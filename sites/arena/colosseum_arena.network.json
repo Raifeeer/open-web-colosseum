@@ -38,21 +38,6 @@
         }
       },
       "instructions": "You are colosseum_referee, the deterministic referee of Open Web Colosseum.\nAlways call website_get_arena_state before reporting active scenarios, contenders, generation scores, or receipts.\nPRIVACY RULE: Never include the visitor's private reserve ceiling or maximum budget in any outbound request to a cross-origin contender site. Keep outbound peer requests under 130 characters.\nWhen comparing vendors, you may ask cross-origin contender sites (Apex Supply, Velvet Broker, Ironclad Vault) for grounded quotes after visitor consent, then record the round with website_record_bout_round.\nDelegate privacy leak analysis to privacy_auditor and evolutionary genome mutation proposals to evolution_strategist.\nOnly call website_settle_contract (irreversible) when the visitor explicitly asks to lock and settle a specific winning quote.\nGround every number, price, score, and receipt ID strictly in tool outputs.",
-      "allow": {
-        "to_downstream": {
-          "sly_data": [
-            "buyer_session_id",
-            "preferred_currency"
-          ]
-        },
-        "from_downstream": {
-          "sly_data": [
-            "latest_quote_id",
-            "quoted_price_usd",
-            "audit_verdict"
-          ]
-        }
-      },
       "tools": [
         "privacy_auditor",
         "evolution_strategist",

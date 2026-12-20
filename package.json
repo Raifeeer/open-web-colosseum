@@ -8,7 +8,10 @@
   "description": "Cross-origin agent negotiation arena with client-side sly_data privacy checks and live Neuro SAN network evolution.",
   "scripts": {
     "dev": "node server/dev-server.mjs",
-    "test:security": "node --test tests/security.test.mjs"
+    "test:security": "node --test tests/security.test.mjs",
+    "test": "node --test tests/security.test.mjs tests/federated-bout.test.mjs",
+    "test:federated": "node --test tests/federated-bout.test.mjs",
+    "stage:deploy": "node scripts/stage-deploy.mjs"
   },
   "engines": {
     "node": ">=22.0.0"

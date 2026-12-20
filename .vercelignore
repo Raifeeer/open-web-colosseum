@@ -1,0 +1,9 @@
+tests/
+server/
+docs/
+screenshots/
+scripts/
+.deploy-stage/
+README.md
+LICENSE
+.git/

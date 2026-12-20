@@ -4,6 +4,7 @@
 import { assertModelForRouter, normalizeModelName } from "./model.js";
 import { ProviderError } from "./provider-error.js";
 import { ProviderHttpError } from "./provider-http-error.js";
+import { assertOutboundSafe } from "../outbound-guard.js";
 
 function hostOf(url) {
   try { return new URL(url).host; } catch { return url || "?"; }
@@ -124,6 +125,7 @@ export class LlmClient {
       if (hostOf(this.baseUrl) === "api.anthropic.com") {
         headers["anthropic-dangerous-direct-browser-access"] = "true";
       }
+      assertOutboundSafe(body, { channel: "runtime_chat", targetOrigin: this.baseUrl });
       const resp = await fetch(`${this.baseUrl}/chat/completions`, {
         method: "POST",
         headers,
