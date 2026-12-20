@@ -111,3 +111,43 @@ Because the partner deployments now carry the full repo layout, `/sites/...`, `/
 - **Critical #3 (XSS + CSP + BYOK): closed in code and verified live (headers) on all 4 origins.** Real per-origin consent before each cross-origin call is still pending and goes with the bout work.
 - **Critical #2 (federated bout): queued next**, hard cutoff Monday 4 January 2027. Not touched in this change.
 - **Devpost submission and the Cognizant registry PR: on hold** until the corrections are verified and Cristian gives final approval.
+
+## 2026-12-19 20:41–20:50 AST — Critical #2 deploy and live verification (approved by Cristian)
+
+Commit `724889c` (real federated cross-origin bout, per-origin consent, blocking leak guard, isolated staging) was pushed to `main` on GitHub and deployed as four isolated bundles built with `scripts/stage-deploy.mjs` (`outputDirectory: "public"`). `NEON_DATABASE_URL` and `DEEPSEEK_API_KEY` stayed configured on each project (Production).
+
+| Project | Production deployment | State |
+|---|---|---|
+| open-web-colosseum | `dpl_9GebxmjREbx6TwHJU6m3gfRBDjMR` | READY |
+| owc-apex-supply | `dpl_B8cEuknqqC7xTTbZKw71aiMvDVMa` | READY |
+| owc-velvet-broker | `dpl_GrjpVBsB7ddBRojZrcNEmTYG3A4e` | READY |
+| owc-ironclad-vault | `dpl_EHRnVqqmLaG8XaPFAmeUnk34BtzW` | READY |
+
+### What passed live
+
+- Official `conformance/check_site.mjs`: **4/4 PASS**, 28 PASS / 0 WARN / 0 FAIL on each origin.
+- Official `check_partner.mjs`: **4/4 OK**, 0 warnings (`/colosseum_arena`, `/apex_supply`, `/velvet_broker`, `/ironclad_vault`).
+- Route isolation: `/sites/arena/index.html`, `/tests/security.test.mjs`, `/server/dev-server.mjs`, `/docs/AUDIT_LOG.md` and `/package.json` return **404** on all 4 origins (20/20). `/`, `/bridge/action-bridge.html` and `/api/v1/models` still return 200.
+- Security probes on all 4 origins: foreign `Origin: https://evil.example` gets 403 with no ACAO (POST, preflight, models); `deepseek-reasoner`, `functions` and `n: 2` get 400; `/` keeps CSP `script-src 'self'` and `X-Frame-Options: DENY`; `/bridge/action-bridge.html` keeps `frame-ancestors https:`.
+- `npm test`: **18/18 PASS**.
+
+### What failed live: the federated bout does not get vendor quotes
+
+Headless Chromium against `https://open-web-colosseum.vercel.app`:
+
+- Page load: no page errors, no console errors (only a Chrome verbose note about a password field outside a form). No request to any partner origin before the bout; only Google Fonts.
+- Clicking **Run 3-Generation Bout** opens the per-origin consent modal listing Apex Supply, Velvet Broker and Ironclad Vault, all three checked. Still no partner request while the modal is open. Consent gate works.
+- After approving all three, the Arena loaded each partner's `/bridge/action-bridge.html` iframe and each bridge loaded its own `bridge-actions.js` and `catalog-data.js`. But every `generate_quote` call was rejected by the vendor bridge with `Action is not exposed to this caller.`
+- Result: all 3 vendors excluded in Gen 0, **0 verified cross-origin quotes**, **no winner**, **0 receipts**, no fabricated quotes. Final status: "No valid vendor quotes — 0 cross-origin quotes completed in Gen 0." The failure handling is honest, but the bout itself does not complete.
+
+Root cause (confirmed in a separate browser diagnostic from the Arena origin against Apex Supply): the Arena sends the execute payload with the field `action` (`sites/arena/evolution-engine.js:175-180`), while the bridge runtime reads `request.name` (`sites/arena/runtime/action-transport.js:214`). Sending `action: "generate_quote"` reproduces the error; sending `name: "generate_quote"` returns a real quote: `quote_id APX-2026-8X-G0R1-V4IO8L`, `vendor_origin https://owc-apex-supply.vercel.app`, SKU `APEX-H200-8X`, `total_price 21800`, `execution_mode live_cross_origin_bridge`, `caller_origin https://open-web-colosseum.vercel.app`.
+
+Second issue found: `probeExternalSiteBridge` reads `catalog?.actions`, but the bridge returns the catalog as an array, so "Challenge Any Site" will report that a working bridge does not expose `generate_quote`. The diagnostic confirmed the catalog is an array: `["get_catalog", "generate_quote"]`.
+
+Why local tests missed it: `tests/federated-bout.test.mjs` calls the vendors' bridge action code in-process and never goes through the real `ActionBridgeClient` message protocol.
+
+### Status
+
+- **Critical #2 (federated bout): deployed but NOT verified live.** Fix proposed, not applied: send `name` instead of `action` in the execute payload, handle an array catalog in the probe, and add a browser test that uses the real bridge protocol. Needs Cristian's approval before changing code or redeploying.
+- Route isolation, proxy hardening and CSP remain verified live.
+- Devpost submission and the Cognizant registry PR stay on hold.
