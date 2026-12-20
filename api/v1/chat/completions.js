@@ -1,10 +1,13 @@
 import {
+  SESSION_HEADER,
   UPSTREAM_TIMEOUT_MS,
   ProxyQuotaStore,
   applyProxyCors,
   evaluateOrigin,
   extractClientIp,
+  isProductionEnv,
   validateChatRequest,
+  verifySessionToken,
 } from "../_proxy-security.js";
 
 const UPSTREAM_URL = "https://api.deepseek.com/v1/chat/completions";
@@ -48,6 +51,8 @@ export async function proxyChatCompletions(
   {
     clientIp = "local",
     origin = "",
+    sessionToken = "",
+    requireSession = undefined,
     rawByteLength = null,
     env = process.env,
     fetchImpl = fetch,
@@ -56,10 +61,14 @@ export async function proxyChatCompletions(
     nowMs = Date.now(),
   } = {}
 ) {
-  const originResult = evaluateOrigin(origin, { env });
+  const originResult = evaluateOrigin(origin, { env, requireOrigin: true });
   if (!originResult.allowed) {
+    const message =
+      originResult.reason === "missing_origin"
+        ? "Origin header is required."
+        : "Origin not allowed on hosted demo proxy.";
     return {
-      ...jsonError(403, "Origin not allowed on hosted demo proxy.", "forbidden_origin"),
+      ...jsonError(403, message, "origin_forbidden"),
       originResult,
     };
   }
@@ -70,6 +79,27 @@ export async function proxyChatCompletions(
       ...jsonError(503, "Hosted demo proxy is not configured.", "configuration_error"),
       originResult,
     };
+  }
+
+  const enforceSession =
+    requireSession !== undefined ? Boolean(requireSession) : isProductionEnv(env);
+  if (enforceSession) {
+    const verification = verifySessionToken(sessionToken, {
+      origin,
+      clientIp,
+      env,
+      nowMs,
+    });
+    if (!verification.valid) {
+      return {
+        ...jsonError(
+          403,
+          "Valid ephemeral session token is required.",
+          "session_forbidden"
+        ),
+        originResult,
+      };
+    }
   }
 
   if (nowMs < balanceCircuitUntil) {
@@ -223,11 +253,15 @@ export async function proxyChatCompletions(
 
 export default async function handler(req, res) {
   const originHeader = req.headers?.origin || "";
-  const originResult = evaluateOrigin(originHeader);
+  const originResult = evaluateOrigin(originHeader, { requireOrigin: true });
   if (!originResult.allowed) {
     res.setHeader("Vary", "Origin");
+    const message =
+      originResult.reason === "missing_origin"
+        ? "Origin header is required."
+        : "Origin not allowed on hosted demo proxy.";
     res.status(403).json({
-      error: { message: "Origin not allowed on hosted demo proxy.", type: "forbidden_origin" },
+      error: { message, type: "origin_forbidden" },
     });
     return;
   }
@@ -246,10 +280,12 @@ export default async function handler(req, res) {
   const contentLength = Number(req.headers?.["content-length"]);
   const rawByteLength = Number.isFinite(contentLength) ? contentLength : null;
   const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+  const sessionToken = req.headers?.[SESSION_HEADER] || req.headers?.["X-OWC-Session"] || "";
 
   const result = await proxyChatCompletions(req.body ?? {}, {
     clientIp,
     origin: originHeader,
+    sessionToken: Array.isArray(sessionToken) ? sessionToken[0] : String(sessionToken || ""),
     rawByteLength,
   });
 

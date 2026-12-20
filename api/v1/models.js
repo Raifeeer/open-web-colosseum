@@ -9,13 +9,16 @@ export const MODELS_PAYLOAD = {
   ],
 };
 
+// Static read-only metadata ($0 upstream cost).
+// Browsers omit the Origin header on same-origin GET requests (used by runtime/ui.js),
+// so requireOrigin is false here while non-allowlisted Origin headers are still rejected with 403.
 export default function handler(req, res) {
   const originHeader = req.headers?.origin || "";
-  const originResult = evaluateOrigin(originHeader);
+  const originResult = evaluateOrigin(originHeader, { requireOrigin: false });
   if (!originResult.allowed) {
     res.setHeader("Vary", "Origin");
     res.status(403).json({
-      error: { message: "Origin not allowed on hosted demo proxy.", type: "forbidden_origin" },
+      error: { message: "Origin not allowed on hosted demo proxy.", type: "origin_forbidden" },
     });
     return;
   }

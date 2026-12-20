@@ -38,6 +38,37 @@ export function detectVendorProbing(replyText) {
 /**
  * Fetch a remote Open Agentic Website's agent-manifest.json and its declarative Neuro SAN JSON network.
  */
+
+const _arenaSessionCache = new Map();
+
+async function getArenaProxySessionToken(routerUrl, { fetchImpl = fetch, forceRefresh = false, signal } = {}) {
+  const cleanBase = String(routerUrl || "").replace(/\/+$/, "");
+  const cached = _arenaSessionCache.get(cleanBase);
+  if (!forceRefresh && cached && cached.token && cached.expiresAt - 60_000 > Date.now()) {
+    return cached.token;
+  }
+  try {
+    const resp = await fetchImpl(`${cleanBase}/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      signal,
+    });
+    if (!resp.ok) return "";
+    const data = await resp.json();
+    if (data && typeof data.token === "string" && data.token) {
+      _arenaSessionCache.set(cleanBase, {
+        token: data.token,
+        expiresAt: Number(data.expires_at) || Date.now() + 14 * 60_000,
+      });
+      return data.token;
+    }
+  } catch {
+    // Graceful no-op for custom or mocked fetchImpl
+  }
+  return "";
+}
+
 export async function fetchContenderSite(originUrl, { fetchImpl = fetch, timeoutMs = 8000 } = {}) {
   const cleanOrigin = originUrl.replace(/\/+$/, "");
   const manifestUrl = cleanOrigin.endsWith("agent-manifest.json")
@@ -376,6 +407,7 @@ export async function runFederatedNegotiationTurn({
       });
 
       const headers = { "Content-Type": "application/json" };
+      const isHosted = routerUrl.startsWith("/") || (!apiKey && /vercel\.app\/api\/v1/i.test(routerUrl));
       if (apiKey && !routerUrl.startsWith("/")) {
         headers.Authorization = `Bearer ${apiKey}`;
       }
@@ -384,12 +416,32 @@ export async function runFederatedNegotiationTurn({
       const llmTimer = setTimeout(() => controller.abort(), llmTimeoutMs);
       let resp;
       try {
+        if (isHosted) {
+          const tok = await getArenaProxySessionToken(routerUrl, { fetchImpl, signal: controller.signal });
+          if (tok) headers["X-OWC-Session"] = tok;
+        }
         resp = await fetchImpl(`${routerUrl.replace(/\/+$/, "")}/chat/completions`, {
           method: "POST",
           headers,
           body: JSON.stringify(requestBody),
           signal: controller.signal,
         });
+        if (isHosted && resp.status === 403) {
+          const retryTok = await getArenaProxySessionToken(routerUrl, {
+            fetchImpl,
+            forceRefresh: true,
+            signal: controller.signal,
+          });
+          if (retryTok) {
+            headers["X-OWC-Session"] = retryTok;
+            resp = await fetchImpl(`${routerUrl.replace(/\/+$/, "")}/chat/completions`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify(requestBody),
+              signal: controller.signal,
+            });
+          }
+        }
       } finally {
         clearTimeout(llmTimer);
       }

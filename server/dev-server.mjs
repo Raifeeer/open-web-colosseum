@@ -3,8 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { proxyChatCompletions } from "../api/v1/chat/completions.js";
+import { handleSessionRequest } from "../api/v1/session.js";
 import { MODELS_PAYLOAD } from "../api/v1/models.js";
-import { MAX_PAYLOAD_BYTES, evaluateOrigin, extractClientIp } from "../api/v1/_proxy-security.js";
+import { MAX_PAYLOAD_BYTES, SESSION_HEADER, evaluateOrigin, extractClientIp } from "../api/v1/_proxy-security.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -83,25 +84,44 @@ function createSiteServer(site) {
     const pathname = decodeURIComponent(reqUrl.pathname);
 
     // Hardened API endpoints: strict Origin allowlist (NO wildcard CORS)
-    if (pathname === "/api/v1/models" || pathname === "/api/v1/chat/completions") {
+    if (pathname === "/api/v1/models" || pathname === "/api/v1/session" || pathname === "/api/v1/chat/completions") {
       const originHeader = req.headers.origin || "";
-      const originResult = evaluateOrigin(originHeader);
+      const requireOrigin = pathname !== "/api/v1/models";
+      const originResult = evaluateOrigin(originHeader, { requireOrigin });
       const corsHeaders = { Vary: "Origin" };
       if (originResult.allowOriginHeader) {
         corsHeaders["Access-Control-Allow-Origin"] = originResult.allowOriginHeader;
         corsHeaders["Access-Control-Allow-Methods"] = pathname.endsWith("/models") ? "GET, OPTIONS" : "POST, OPTIONS";
-        corsHeaders["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
+        corsHeaders["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-OWC-Session";
       }
 
       if (!originResult.allowed) {
+        const message = originResult.reason === "missing_origin"
+          ? "Origin header is required."
+          : "Origin not allowed on hosted demo proxy.";
         res.writeHead(403, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ error: { message: "Origin not allowed on hosted demo proxy.", type: "forbidden_origin" } }));
+        res.end(JSON.stringify({ error: { message, type: "origin_forbidden" } }));
         return;
       }
 
       if (req.method === "OPTIONS") {
         res.writeHead(204, corsHeaders);
         res.end();
+        return;
+      }
+
+      if (pathname === "/api/v1/session") {
+        const sessRes = await handleSessionRequest({
+          method: req.method,
+          headers: req.headers || {},
+          remoteAddress: req.socket?.remoteAddress || "local",
+        });
+        res.writeHead(sessRes.status, {
+          ...corsHeaders,
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json; charset=utf-8",
+        });
+        res.end(sessRes.body ? JSON.stringify(sessRes.body) : "");
         return;
       }
 
@@ -130,9 +150,11 @@ function createSiteServer(site) {
           return;
         }
         const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+        const sessionToken = String(req.headers?.[SESSION_HEADER] || "");
         const result = await proxyChatCompletions(text, {
           clientIp,
           origin: originHeader,
+          sessionToken,
           rawByteLength: byteLength,
         });
         const respHeaders = { ...corsHeaders, "Content-Type": result.contentType || "application/json; charset=utf-8" };

@@ -18,6 +18,14 @@ export const MAX_MAX_TOKENS = 700;
 export const DEFAULT_MAX_TOKENS = 400;
 export const UPSTREAM_TIMEOUT_MS = 18_000;
 
+export const SESSION_HEADER = "x-owc-session";
+export const SESSION_TTL_MS = 15 * 60_000;
+export const DEFAULT_IP_PER_MIN = 12;
+export const DEFAULT_IP_PER_DAY = 100;
+export const DEFAULT_SESSION_IP_PER_MIN = 20;
+export const DEFAULT_GLOBAL_DAILY_REQ_CAP = 400;
+export const DEFAULT_GLOBAL_DAILY_TOKEN_CAP = 300_000;
+
 const ALLOWED_ROLES = new Set(["system", "user", "assistant", "tool"]);
 const TOOL_NAME_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const FORBIDDEN_FIELDS = [
@@ -44,19 +52,47 @@ export function getAllowedOrigins(env = process.env) {
   return new Set([...PRODUCTION_ALLOWED_ORIGINS, ...extra]);
 }
 
-export function evaluateOrigin(originHeader, { env = process.env } = {}) {
+export function evaluateOrigin(originHeader, { env = process.env, requireOrigin = true } = {}) {
   const raw = typeof originHeader === "string" ? originHeader.trim() : "";
   if (!raw) {
-    return { allowed: true, allowOriginHeader: null, isServerToServer: true };
+    if (isProductionEnv(env) && requireOrigin) {
+      return {
+        allowed: false,
+        allowOriginHeader: null,
+        isServerToServer: true,
+        reason: "missing_origin",
+      };
+    }
+    return {
+      allowed: true,
+      allowOriginHeader: null,
+      isServerToServer: true,
+      reason: "optional_origin",
+    };
   }
   const allowlist = getAllowedOrigins(env);
   if (allowlist.has(raw)) {
-    return { allowed: true, allowOriginHeader: raw, isServerToServer: false };
+    return {
+      allowed: true,
+      allowOriginHeader: raw,
+      isServerToServer: false,
+      reason: "allowlisted",
+    };
   }
   if (!isProductionEnv(env) && LOCAL_ORIGIN_RE.test(raw)) {
-    return { allowed: true, allowOriginHeader: raw, isServerToServer: false };
+    return {
+      allowed: true,
+      allowOriginHeader: raw,
+      isServerToServer: false,
+      reason: "local_dev",
+    };
   }
-  return { allowed: false, allowOriginHeader: null, isServerToServer: false };
+  return {
+    allowed: false,
+    allowOriginHeader: null,
+    isServerToServer: false,
+    reason: "forbidden_origin",
+  };
 }
 
 export function applyProxyCors(res, originResult, methods = "POST, OPTIONS") {
@@ -64,23 +100,131 @@ export function applyProxyCors(res, originResult, methods = "POST, OPTIONS") {
   if (originResult.allowOriginHeader) {
     res.setHeader("Access-Control-Allow-Origin", originResult.allowOriginHeader);
     res.setHeader("Access-Control-Allow-Methods", methods);
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-OWC-Session");
   }
 }
 
+function readHeader(headers, name) {
+  if (!headers || typeof headers !== "object") return "";
+  const lower = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === lower) {
+      if (Array.isArray(v)) return v.map((x) => String(x || "").trim()).filter(Boolean).join(", ");
+      return typeof v === "string" ? v.trim() : "";
+    }
+  }
+  return "";
+}
+
+function rightmostIp(headerVal) {
+  if (!headerVal) return "";
+  const parts = String(headerVal)
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : "";
+}
+
+/**
+ * Unspoofable client IP extraction:
+ * 1. Prefer Vercel's edge-set x-vercel-forwarded-for (cannot be forged by clients).
+ * 2. Fall back to x-real-ip (edge-set single client IP).
+ * 3. Fall back to the RIGHTMOST x-forwarded-for entry (proxy-appended, not client-prepended index 0).
+ * 4. Fall back to socket remoteAddress.
+ */
 export function extractClientIp(headers = {}, remoteAddress = "local") {
-  const xff = headers["x-forwarded-for"] || headers["X-Forwarded-For"];
-  if (typeof xff === "string" && xff.trim()) {
-    return xff.split(",")[0].trim();
-  }
-  if (Array.isArray(xff) && xff.length > 0) {
-    return String(xff[0]).split(",")[0].trim();
-  }
+  const vercelXff = rightmostIp(readHeader(headers, "x-vercel-forwarded-for"));
+  if (vercelXff) return vercelXff;
+
+  const realIp = rightmostIp(readHeader(headers, "x-real-ip"));
+  if (realIp) return realIp;
+
+  const xff = rightmostIp(readHeader(headers, "x-forwarded-for"));
+  if (xff) return xff;
+
   return String(remoteAddress || "local").trim() || "local";
 }
 
 export function hashIp(ip) {
   return crypto.createHash("sha256").update(String(ip || "unknown")).digest("hex").slice(0, 16);
+}
+
+function deriveSessionKey(env = process.env) {
+  const seed = String(env.PROXY_SESSION_SECRET || env.DEEPSEEK_API_KEY || "").trim();
+  if (!seed) return null;
+  return crypto.createHmac("sha256", seed).update("owc-proxy-session-v1").digest();
+}
+
+export function issueSessionToken({
+  origin,
+  clientIp,
+  env = process.env,
+  nowMs = Date.now(),
+  ttlMs = SESSION_TTL_MS,
+}) {
+  const key = deriveSessionKey(env);
+  if (!key) {
+    return { ok: false, status: 503, type: "configuration_error", message: "Hosted demo proxy is not configured." };
+  }
+  const expiresAt = nowMs + ttlMs;
+  const payload = {
+    v: 1,
+    o: String(origin || "").trim(),
+    ip: hashIp(clientIp),
+    exp: expiresAt,
+    n: crypto.randomBytes(8).toString("hex"),
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sigB64 = crypto.createHmac("sha256", key).update(payloadB64).digest("base64url");
+  return {
+    ok: true,
+    token: `${payloadB64}.${sigB64}`,
+    expiresAt,
+    ttlMs,
+  };
+}
+
+export function verifySessionToken(
+  token,
+  { origin, clientIp, env = process.env, nowMs = Date.now() } = {}
+) {
+  const key = deriveSessionKey(env);
+  if (!key) return { valid: false, reason: "unconfigured" };
+  if (typeof token !== "string" || !token.trim()) {
+    return { valid: false, reason: "missing_token" };
+  }
+  const parts = token.trim().split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return { valid: false, reason: "malformed_token" };
+  }
+  const [payloadB64, sigB64] = parts;
+  const expectedSig = crypto.createHmac("sha256", key).update(payloadB64).digest("base64url");
+  const sigBuf = Buffer.from(sigB64, "utf8");
+  const expectedBuf = Buffer.from(expectedSig, "utf8");
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return { valid: false, reason: "invalid_signature" };
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+  } catch {
+    return { valid: false, reason: "invalid_payload" };
+  }
+
+  if (!payload || typeof payload !== "object" || payload.v !== 1) {
+    return { valid: false, reason: "invalid_payload" };
+  }
+  if (typeof payload.exp !== "number" || payload.exp <= nowMs) {
+    return { valid: false, reason: "expired_token" };
+  }
+  if (payload.o !== String(origin || "").trim()) {
+    return { valid: false, reason: "origin_mismatch" };
+  }
+  if (payload.ip !== hashIp(clientIp)) {
+    return { valid: false, reason: "ip_mismatch" };
+  }
+  return { valid: true, payload };
 }
 
 function sanitizeTools(rawTools) {
@@ -241,12 +385,11 @@ export function validateChatRequest(rawBody, { rawByteLength = null } = {}) {
         ok: false,
         status: 400,
         type: "invalid_request_error",
-        message: `Message at index ${i} has invalid role.`,
+        message: `Message at index ${i} has an unsupported role.`,
       };
     }
-
-    const contentIsNullForToolCall = role === "assistant" && msg.content === null && Array.isArray(msg.tool_calls);
-    if (!contentIsNullForToolCall && typeof msg.content !== "string") {
+    const allowNullContent = role === "assistant" && Array.isArray(msg.tool_calls);
+    if (typeof msg.content !== "string" && !(allowNullContent && msg.content === null)) {
       return {
         ok: false,
         status: 400,
@@ -386,7 +529,7 @@ export function validateChatRequest(rawBody, { rawByteLength = null } = {}) {
       return {
         ok: false,
         status: sanitizedTools.status,
-        type: "invalid_request_error",
+        type: sanitizedTools.status === 413 ? "payload_too_large" : "invalid_request_error",
         message: sanitizedTools.message,
       };
     }
@@ -424,16 +567,31 @@ function getTimeBuckets(nowMs = Date.now()) {
   };
 }
 
+/**
+ * Shared 1x global daily quota keys (NO origin/host prefix).
+ * All 4 Vercel projects share the same NEON_DATABASE_URL and owc_proxy_limits table,
+ * so every origin decrements the exact same global daily request & token budget.
+ */
+export function getGlobalBucketKeys(nowMs = Date.now()) {
+  const { dayKey } = getTimeBuckets(nowMs);
+  return {
+    dayKey,
+    reqKey: `global_req:${dayKey}`,
+    tokKey: `global_tok:${dayKey}`,
+  };
+}
+
 export class ProxyQuotaStore {
   constructor({ dbUrl = "", env = process.env, forceMemory = false } = {}) {
     this.memory = new Map();
     this.dbUrl = forceMemory ? "" : (dbUrl || env.PROXY_LIMIT_DATABASE_URL || env.NEON_DATABASE_URL || "");
     this.sqlClientPromise = null;
     this.tableReady = false;
-    this.ipPerMin = Math.max(1, Number(env.PROXY_IP_PER_MIN) || 12);
-    this.ipPerDay = Math.max(1, Number(env.PROXY_IP_PER_DAY) || 100);
-    this.globalDailyReqCap = Math.max(1, Number(env.PROXY_GLOBAL_DAILY_REQ_CAP) || 1000);
-    this.globalDailyTokenCap = Math.max(1000, Number(env.PROXY_GLOBAL_DAILY_TOKEN_CAP) || 800_000);
+    this.ipPerMin = Math.max(1, Number(env.PROXY_IP_PER_MIN) || DEFAULT_IP_PER_MIN);
+    this.ipPerDay = Math.max(1, Number(env.PROXY_IP_PER_DAY) || DEFAULT_IP_PER_DAY);
+    this.sessionIpPerMin = Math.max(1, Number(env.PROXY_SESSION_IP_PER_MIN) || DEFAULT_SESSION_IP_PER_MIN);
+    this.globalDailyReqCap = Math.max(1, Number(env.PROXY_GLOBAL_DAILY_REQ_CAP) || DEFAULT_GLOBAL_DAILY_REQ_CAP);
+    this.globalDailyTokenCap = Math.max(1000, Number(env.PROXY_GLOBAL_DAILY_TOKEN_CAP) || DEFAULT_GLOBAL_DAILY_TOKEN_CAP);
   }
 
   async _getSql() {
@@ -489,15 +647,31 @@ export class ProxyQuotaStore {
     return next;
   }
 
+  async checkSessionRateLimit(clientIp, nowMs = Date.now()) {
+    const { minKey } = getTimeBuckets(nowMs);
+    const ipId = hashIp(clientIp);
+    const count = await this._incrementBucket(`sess_min:${ipId}:${minKey}`, 1);
+    if (count > this.sessionIpPerMin) {
+      return {
+        allowed: false,
+        status: 429,
+        type: "rate_limit_error",
+        message: "Too many session token requests. Please wait a minute.",
+      };
+    }
+    return { allowed: true };
+  }
+
   async checkAndConsume(clientIp, estimatedTokens = 500, nowMs = Date.now()) {
-    const { dayKey, minKey } = getTimeBuckets(nowMs);
+    const { minKey } = getTimeBuckets(nowMs);
+    const { dayKey, reqKey, tokKey } = getGlobalBucketKeys(nowMs);
     const ipId = hashIp(clientIp);
 
     const [minCount, dayCount, globalReqCount, globalTokCount] = await Promise.all([
       this._incrementBucket(`ip_min:${ipId}:${minKey}`, 1),
       this._incrementBucket(`ip_day:${ipId}:${dayKey}`, 1),
-      this._incrementBucket(`global_req:${dayKey}`, 1),
-      this._incrementBucket(`global_tok:${dayKey}`, Math.max(1, Math.floor(estimatedTokens))),
+      this._incrementBucket(reqKey, 1),
+      this._incrementBucket(tokKey, Math.max(1, Math.floor(estimatedTokens))),
     ]);
 
     if (minCount > this.ipPerMin) {
@@ -517,6 +691,16 @@ export class ProxyQuotaStore {
       };
     }
     if (globalReqCount > this.globalDailyReqCap || globalTokCount > this.globalDailyTokenCap) {
+      console.error(
+        "[OWC_BALANCE_ALERT]",
+        JSON.stringify({
+          event: "global_daily_budget_cap_reached",
+          dayKey,
+          globalReqCount,
+          globalTokCount,
+          at: new Date(nowMs).toISOString(),
+        })
+      );
       return {
         allowed: false,
         status: 503,

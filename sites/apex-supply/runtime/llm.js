@@ -5,6 +5,52 @@ import { assertModelForRouter, normalizeModelName } from "./model.js";
 import { ProviderError } from "./provider-error.js";
 import { ProviderHttpError } from "./provider-http-error.js";
 
+
+const _hostedSessionCache = new Map();
+
+function isHostedDemoProxy(baseUrl, publisherFunded) {
+  if (publisherFunded) return true;
+  if (!baseUrl || typeof baseUrl !== "string") return false;
+  if (baseUrl.startsWith("/")) return true;
+  try {
+    const u = new URL(baseUrl);
+    if (typeof window !== "undefined" && window.location && u.origin === window.location.origin) {
+      return u.pathname.startsWith("/api/v1");
+    }
+    return /^https:\/\/(open-web-colosseum|owc-(apex-supply|velvet-broker|ironclad-vault))\.vercel\.app$/i.test(u.origin);
+  } catch {
+    return false;
+  }
+}
+
+async function fetchHostedSessionToken(baseUrl, { forceRefresh = false, signal } = {}) {
+  const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
+  const cached = _hostedSessionCache.get(cleanBase);
+  if (!forceRefresh && cached && cached.token && cached.expiresAt - 60_000 > Date.now()) {
+    return cached.token;
+  }
+  try {
+    const resp = await fetch(`${cleanBase}/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      signal,
+    });
+    if (!resp.ok) return "";
+    const data = await resp.json();
+    if (data && typeof data.token === "string" && data.token) {
+      _hostedSessionCache.set(cleanBase, {
+        token: data.token,
+        expiresAt: Number(data.expires_at) || Date.now() + 14 * 60_000,
+      });
+      return data.token;
+    }
+  } catch {
+    // Graceful no-op when running against scripted conformance harness or third-party routers
+  }
+  return "";
+}
+
 function hostOf(url) {
   try { return new URL(url).host; } catch { return url || "?"; }
 }
@@ -124,12 +170,29 @@ export class LlmClient {
       if (hostOf(this.baseUrl) === "api.anthropic.com") {
         headers["anthropic-dangerous-direct-browser-access"] = "true";
       }
-      const resp = await fetch(`${this.baseUrl}/chat/completions`, {
+      const useHostedSession = !this.apiKey && isHostedDemoProxy(this.baseUrl, this.publisherFunded);
+      if (useHostedSession) {
+        const tok = await fetchHostedSessionToken(this.baseUrl, { signal });
+        if (tok) headers["X-OWC-Session"] = tok;
+      }
+      let resp = await fetch(`${this.baseUrl}/chat/completions`, {
         method: "POST",
         headers,
         body: JSON.stringify(body),
         signal,
       });
+      if (useHostedSession && resp.status === 403) {
+        const retryTok = await fetchHostedSessionToken(this.baseUrl, { forceRefresh: true, signal });
+        if (retryTok) {
+          headers["X-OWC-Session"] = retryTok;
+          resp = await fetch(`${this.baseUrl}/chat/completions`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(body),
+            signal,
+          });
+        }
+      }
       if (!resp.ok) {
         const txt = await resp.text().catch(() => "");
         // A publisher-funded router's plain-text refusal (its free allowance is used

@@ -29,9 +29,9 @@ Open Web Colosseum connects **four independent Vercel origins** — one Arena re
 
 ## How I built it
 - **Frontend & Multi-Origin Runtime:** Vanilla ES modules, HTML, and CSS built on the Open Agentic Web MVP Profile 0.2 runtime (`agent-manifest.json`, declarative Neuro SAN JSON networks, and `ActionBridgeClient` / `/bridge/action-bridge.html`).
-- **Hardened LLM Proxy & Persistence:** Vercel serverless `/api/v1/chat/completions` proxy backed by DeepSeek and **Neon Postgres** (`owc_proxy_limits`) enforcing allowlisted 4-origin CORS, strict field validation, blocked `deepseek-reasoner`, per-IP minute/day caps, a global daily request/token budget cap, and an 18-second timeout. BYOK API keys stay strictly in browser memory (no `localStorage`).
+- **Hardened LLM Proxy & Persistence:** Vercel serverless `/api/v1/chat/completions` and `/api/v1/session` proxy backed by DeepSeek and a single shared **Neon Postgres** table (`owc_proxy_limits`) across all 4 origins, enforcing missing/bad `Origin` → `403`, 15-minute HMAC-SHA256 ephemeral session tokens (`X-OWC-Session`, bound to `Origin` + hashed IP), unspoofable `x-vercel-forwarded-for` IP extraction, strict field validation, blocked `deepseek-reasoner`, per-IP caps (12/min, 100/day), a shared 1× global daily cap (400 reqs & 300k tokens across all 4 origins combined), and an 18-second timeout. BYOK API keys stay strictly in browser memory (no `localStorage`).
 - **Security & Isolated Deployment:** Strict `script-src 'self'` CSP headers across all 4 origins, full HTML/URL escaping on external manifests and LLM pitches, and a custom staging script (`scripts/stage-deploy.mjs`) so production origins only serve their isolated `public/` bundle (`404` on internal repo paths).
-- **Testing & Conformance:** 19 automated tests (`node --test`) including a headless Chromium test driving the real `postMessage` bridge protocol across all 4 local origins, GitHub Actions CI, and verification with Cognizant's official `check_site.mjs` (28 PASS / 0 WARN / 0 FAIL on all 4 sites) and `check_partner.mjs`.
+- **Testing & Conformance:** 22 automated tests (`node --test`) including a headless Chromium test driving the real `postMessage` bridge protocol across all 4 local origins, GitHub Actions CI, and verification with Cognizant's official `check_site.mjs` (28 PASS / 0 WARN / 0 FAIL on all 4 sites) and `check_partner.mjs`.
 
 ## Challenges I ran into
 - **Catching a real cross-origin bridge wire mismatch:** Early unit tests mocked the bridge invoker, so they passed even though the Arena sent `action` while the real `action-transport.js` bridge expected `name`, and the probe expected `catalog.actions` while the bridge returned a plain array. Running a live headless Chromium bout against the deployed Vercel origins exposed both bugs immediately; fixing them and adding a real-bridge Chromium test closed the gap permanently.
@@ -42,7 +42,7 @@ Open Web Colosseum connects **four independent Vercel origins** — one Arena re
 - Four independent HTTPS origins passing Cognizant's official `check_site.mjs` with **28 PASS, 0 WARN, 0 FAIL** each.
 - Real cross-origin `generate_quote` execution verified live in Chromium across 3 generations (9 live vendor-origin quotes, 9 SHA-256 receipts, 0 blocked leaks, 0 JS/CSP errors).
 - Working third-party discovery against an external Open Agentic Web registry site (`https://deadline-desk-agent.pages.dev`) with per-origin consent and zero fabricated data.
-- Clean 19/19 automated security and protocol test suite running in GitHub Actions CI.
+- Clean 22/22 automated security and protocol test suite running in GitHub Actions CI.
 
 ## What I learned
 - Mocking cross-origin transports hides the exact wire-format bugs that matter most in federated systems; at least one test has to run the real `postMessage` bridge in a real browser.
