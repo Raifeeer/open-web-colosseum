@@ -236,3 +236,61 @@ Cristian approved fixing the two bridge wire-format bugs, adding a real bridge-p
 
 ### Status
 - Committed locally on `main` (author: Cristian Dicen). **Not pushed to GitHub, not redeployed, Devpost not submitted, and Cognizant registry PR not opened** pending Cristian's approval.
+
+## 2026-12-19 22:04–22:20 AST — Critical #1 final closure: FRIDAY second-review items (approved by Cristian)
+
+FRIDAY's second review (19 Dec 2026, 9:40 PM AST) closed Critical #2, Critical #3 and CI, and left one blocker: in production, `POST /api/v1/chat/completions` without an `Origin` header returned `200` with a real model reply. This entry records the fix and its live verification on all 4 origins.
+
+### Code change (commit `462f1d7`, pushed to `main`)
+- Production requests without `Origin` are rejected with `403` (`origin_forbidden`) and no `Access-Control-Allow-Origin` header, on `/api/v1/chat/completions` and `/api/v1/session`, for `POST` and `OPTIONS`.
+- New `POST /api/v1/session` issues an ephemeral HMAC-SHA256 token (15 min) bound to the requesting `Origin` and the hashed client IP. `/api/v1/chat/completions` requires it in production through the `X-OWC-Session` header. The page keeps it in memory only.
+- Client IP comes from Vercel's edge-set `x-vercel-forwarded-for`, then `x-real-ip`, then the rightmost `x-forwarded-for` entry, so a client cannot pick its own IP by prepending values.
+- Global daily caps are keyed without any origin or host prefix (`global_req:<UTC day>`, `global_tok:<UTC day>`) in the shared Neon table `owc_proxy_limits`: 400 requests and 300,000 tokens per UTC day across the 4 projects combined.
+- `README.md` and `docs/DEVPOST_DRAFT.md` describe what the proxy actually enforces.
+- GitHub Actions CI for `462f1d7`: success. Local `npm test`: **22/22 PASS**.
+
+### Deploy
+Bundles staged with `scripts/stage-deploy.mjs` and deployed with `--prod`, each pinned to its existing project ID through `VERCEL_PROJECT_ID`:
+
+| Project | Project ID | Deployment | State |
+|---|---|---|---|
+| open-web-colosseum | `prj_16wKbWE0yzOA0yn5MoGGSBjj3Rot` | `dpl_22NmF3rBZceYrUiUudGAhQQs7FtU` | READY, production |
+| owc-apex-supply | `prj_xWW0D4zko1rSC1oOlnbS9zWSDZpm` | `dpl_24VvvxCspHWMsWhVox5jpVx6opwQ` | READY, production |
+| owc-velvet-broker | `prj_qq8gs7YjSkbl3BBAZZFdTtsqzS4b` | `dpl_ERXZSJ31SKduSTAdgYmfArMP7ndM` | READY, production |
+| owc-ironclad-vault | `prj_5A5F1Zsfn4Vp7gCWKMgp6lf7zZKq` | `dpl_41f5PaYMg5tDft6w4JEk7jWnVJbH` | READY, production |
+
+Each production alias points to the new deployment. The Vercel team had 53 projects before and 53 after, with no new project names. The deployed `api/v1/chat/completions.js` and `api/v1/_proxy-security.js` on the Arena match the files in `462f1d7` byte for byte.
+
+### Live probe matrix (all 4 HTTPS origins, identical results)
+
+| Probe | open-web-colosseum | owc-apex-supply | owc-velvet-broker | owc-ironclad-vault |
+|---|---|---|---|---|
+| `POST /api/v1/chat/completions`, no `Origin` | 403, no ACAO | 403, no ACAO | 403, no ACAO | 403, no ACAO |
+| `POST /api/v1/session`, no `Origin` | 403, no ACAO | 403, no ACAO | 403, no ACAO | 403, no ACAO |
+| `OPTIONS` both endpoints, no `Origin` | 403, no ACAO | 403, no ACAO | 403, no ACAO | 403, no ACAO |
+| `POST` both endpoints, `Origin: https://evil.example` | 403, no ACAO | 403, no ACAO | 403, no ACAO | 403, no ACAO |
+| `OPTIONS` both endpoints, `Origin: https://evil.example` | 403, no ACAO | 403, no ACAO | 403, no ACAO | 403, no ACAO |
+| `POST` chat, valid own `Origin`, no `X-OWC-Session` | 403 `session_forbidden` | 403 `session_forbidden` | 403 `session_forbidden` | 403 `session_forbidden` |
+| `POST` chat, valid own `Origin`, bogus token | 403 `session_forbidden` | 403 `session_forbidden` | 403 `session_forbidden` | 403 `session_forbidden` |
+| `POST /api/v1/session`, valid own `Origin` + `Sec-Fetch-Site: same-origin` | 200, token issued | 200, token issued | 200, token issued | 200, token issued |
+| `POST` chat, valid own `Origin` + fresh token (`max_tokens: 8`, "Reply OK") | 200, reply "OK" | 200, reply "OK" | 200, reply "OK" | 200, reply "OK" |
+
+Extra check: a token issued by Apex Supply, replayed against Velvet Broker, returned `403 session_forbidden`.
+
+Note on the test client: the token is bound to the client IP. The verification box leaves through a rotating egress address (the IP hash inside consecutive tokens changed on almost every new connection), so plain `curl` or Node `fetch` calls that open a new connection for the chat request were rejected with `403 session_forbidden`. Sending the session request and the chat request over one reused HTTP/2 connection, which is what a browser does, returned `200` on all 4 origins. Headless Chromium on the Arena and Apex Supply also returned `200` with reply "OK". This is the IP binding working as designed, not a proxy failure.
+
+### Shared 1x global cap in Neon (read-only checks)
+- Before the 4 positive calls: `global_req:20261220` = **53** (UTC day key; 22:08 AST on 19 Dec).
+- After one successful call on each of the 4 origins: `global_req:20261220` = **57** (**+4**).
+- `global_tok:20261220` went from 28,733 to 28,773 (+40).
+- All 4 projects incremented the same single global bucket, so the daily cap is shared 1x, not 4x.
+
+### Conformance, bout and isolation
+- Official `check_site.mjs` (with the real-DNS preload): **4/4 PASS**, 28 PASS / 0 WARN / 0 FAIL on each origin. Its real model request got `200` from each origin's own proxy.
+- Official `check_partner.mjs`: **4/4 OK**, 0 warnings (`/colosseum_arena`, `/apex_supply`, `/velvet_broker`, `/ironclad_vault`).
+- Live federated bout in headless Chromium on `https://open-web-colosseum.vercel.app`: the per-origin consent modal listed the 3 partner origins; the only cross-origin requests before approval were Google Fonts. After approval the bout finished 3 generations with **9 cross-origin quotes**, all `live_cross_origin_bridge` and `live_llm`. Winner: **Apex Supply**, $17,885 (`APX-2026-8X-G2R3-G2R3SOMR`, 75.2 pt). 9 receipts, 0 blocked leaks. The page made 3 `POST /api/v1/session` (200) and 9 `POST /api/v1/chat/completions` (200), all 9 carrying `X-OWC-Session`. 0 uncaught JS errors, 0 console errors, 0 CSP violations.
+- Route isolation: `/sites/arena/index.html`, `/tests/security.test.mjs` and `/package.json` return **404** on all 4 origins (12/12).
+
+### Status
+- **Critical #1 (DeepSeek proxy): final 4 FRIDAY items closed, deployed and verified live on all 4 origins.** Ready to request FRIDAY's final pass through Loki.
+- Devpost submission and the Cognizant registry PR stay on hold until FRIDAY's final pass and Cristian's explicit approval.
