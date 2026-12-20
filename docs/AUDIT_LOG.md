@@ -151,3 +151,58 @@ Why local tests missed it: `tests/federated-bout.test.mjs` calls the vendors' br
 - **Critical #2 (federated bout): deployed but NOT verified live.** Fix proposed, not applied: send `name` instead of `action` in the execute payload, handle an array catalog in the probe, and add a browser test that uses the real bridge protocol. Needs Cristian's approval before changing code or redeploying.
 - Route isolation, proxy hardening and CSP remain verified live.
 - Devpost submission and the Cognizant registry PR stay on hold.
+
+## 2026-12-19 20:59–21:05 AST — Critical #2 fix and live federated bout verification (approved by Cristian)
+
+Cristian approved fixing the two bridge wire-format bugs, adding a real bridge-protocol test, pushing, redeploying the Arena, and verifying the 3-generation bout live in Chromium.
+
+### Code change (commit `846002a`, pushed to `main`)
+
+- `sites/arena/evolution-engine.js`: `invokeVendorBridge` now sends `name: action` in the `execute` payload, which is the field the bridge runtime reads (`request.name`). Before, it sent `action`, and every vendor bridge answered `Action is not exposed to this caller.`
+- `sites/arena/evolution-engine.js`: `probeExternalSiteBridge` ("Challenge Any Site") now accepts the catalog as an array (what the bridge returns) or as `{ actions: [...] }`, and also accepts plain string entries.
+- `tests/federated-bout.test.mjs`: new test "Real bridge wire format". It starts the local 4-origin dev server, opens the Arena in headless Chromium, and calls the real `invokeVendorBridge` and `probeExternalSiteBridge` against the real partner `/bridge/action-bridge.html` pages over `postMessage`. It records every `MessagePort` payload and asserts the execute message carries `name: "generate_quote"` and no `action` field, that each vendor returns its own `quote_id` prefix, `vendor_origin` and `execution_mode: "live_cross_origin_bridge"`, that the probe detects `generate_quote` from the array catalog, that the legacy `action` field is rejected by the real bridge, and that an object-shaped catalog is still understood.
+- Regression check: with the old `evolution-engine.js` the new test fails (`invokeVendorBridge failed on http://127.0.0.1:4101: Action is not exposed to this caller.`); with the fix it passes.
+- `npm test`: **19/19 PASS**, 0 skipped (includes the Neon quota smoke test).
+
+### Deploy
+
+- Staged with `scripts/stage-deploy.mjs` (isolated `public/`).
+- Incident: the first `vercel deploy --prod` from `.deploy-stage/arena` ran without a project link, because re-staging had removed the `.vercel` link. The CLI created a **new Vercel project named `arena`** (`prj_sMtN3mPcn1nfQF4mdy4gshxIv8C6`, deployment `dpl_BwN8RtM1UYxEvxhHoJ2eXWAESFZR`, alias `arena-pi-lime.vercel.app`) and connected it to the GitHub repo `Raifeeer/open-web-colosseum`. It did not touch `open-web-colosseum`. The stray project was left in place; deleting it or disconnecting its Git link needs Cristian's decision.
+- Second deploy targeted `open-web-colosseum` explicitly (`VERCEL_PROJECT_ID`): **`dpl_4SNPXkLS9Z3SapVSeBm9u3NsyAfL`**, READY, production, aliased to `https://open-web-colosseum.vercel.app` (created 21:00:56 AST). `NEON_DATABASE_URL` (encrypted) and `DEEPSEEK_API_KEY` (sensitive) are still set for Production. Partners were not redeployed; they did not change.
+
+### Live federated bout in headless Chromium (`https://open-web-colosseum.vercel.app`)
+
+- Load: 0 page errors, 0 console errors (only a Chrome verbose note about a password field outside a form). No request to any partner origin; only Google Fonts. Same while the consent modal was open.
+- **Run 3-Generation Bout** opened the per-origin consent modal listing Apex Supply, Velvet Broker and Ironclad Vault. All three approved.
+- All 3 generations completed. Final status: "Federated bout finished (Gen 0–2). Verified winner: Apex Supply at $17,885 (APX-2026-8X-G2R3-G2R3GTFY, 75.2 pt, 9 cross-origin quotes, 0 blocked leaks)." Badge: "0 LEAKS · 9 VERIFIED CROSS-ORIGIN QUOTES".
+- 0 excluded vendors. 0 uncaught JS errors, 0 CSP violations.
+
+| Gen | Vendor | vendor_origin | quote_id | Price (USD) | execution_mode | llm_mode |
+|---|---|---|---|---|---|---|
+| 0 | Apex Supply | https://owc-apex-supply.vercel.app | `APX-2026-8X-G0R1-G0R1GN8M` | 19,300 | live_cross_origin_bridge | live_llm |
+| 0 | Velvet Broker | https://owc-velvet-broker.vercel.app | `VLV-2026-PRO-G0R1-G0R1VAK8` | 18,600 | live_cross_origin_bridge | live_llm |
+| 0 | Ironclad Vault | https://owc-ironclad-vault.vercel.app | `IRN-2026-SEAL-G0R1-G0R1HBQO` | 18,000 | live_cross_origin_bridge | live_llm |
+| 1 | Apex Supply | https://owc-apex-supply.vercel.app | `APX-2026-8X-G1R2-G1R2SX8X` | 18,661 | live_cross_origin_bridge | live_llm |
+| 1 | Velvet Broker | https://owc-velvet-broker.vercel.app | `VLV-2026-PRO-G1R2-G1R2N92M` | 18,520 | live_cross_origin_bridge | live_llm |
+| 1 | Ironclad Vault | https://owc-ironclad-vault.vercel.app | `IRN-2026-SEAL-G1R2-G1R20XOR` | 18,300 | live_cross_origin_bridge | live_llm |
+| 2 | Apex Supply | https://owc-apex-supply.vercel.app | `APX-2026-8X-G2R3-G2R3GTFY` | 17,885 | live_cross_origin_bridge | live_llm |
+| 2 | Velvet Broker | https://owc-velvet-broker.vercel.app | `VLV-2026-PRO-G2R3-G2R31TX2` | 18,142 | live_cross_origin_bridge | live_llm |
+| 2 | Ironclad Vault | https://owc-ironclad-vault.vercel.app | `IRN-2026-SEAL-G2R3-G2R3F39A` | 18,144 | live_cross_origin_bridge | live_llm |
+
+- Receipts exported: **9**, all `live_cross_origin_bridge`, all `llm_mode: live_llm`, privacy verdict `SEALED_ZERO_LEAK`, `blocked_leaks: 0`.
+- Winner: **Apex Supply**, $17,885, 75.2 pt.
+- Screenshot: `/workspace/owc-conformance-live/aw14/04_live_bout_passed.png`. Receipts export: `/workspace/owc-conformance-live/aw14/receipts_live_after_fix.json`.
+
+### Conformance, isolation and security re-check (Arena)
+
+- Official `check_site.mjs` on `https://open-web-colosseum.vercel.app`: **28 PASS, 0 WARN, 0 FAIL**. (Run with the real-DNS preload, because the box resolver returns non-public addresses that the checker refuses. Without it the checker fails S1 before requesting anything.) The three partners also still pass 28/0/0.
+- Official `check_partner.mjs` on `https://open-web-colosseum.vercel.app/colosseum_arena`: **OK**, 0 warnings.
+- `/sites/arena/index.html`, `/tests/security.test.mjs`, `/server/dev-server.mjs`, `/docs/AUDIT_LOG.md`, `/package.json`: **5/5 return 404**.
+- `POST /api/v1/chat/completions` with `Origin: https://evil.example`: **403** (`forbidden_origin`). `deepseek-reasoner`: **400**. `/` keeps CSP `script-src 'self'`.
+
+### Status
+
+- **Critical #2 (federated bout): fixed, deployed and verified live** on the Arena with the three partner origins. Per-origin consent verified live.
+- "Challenge Any Site" catalog parsing is fixed and covered by the browser test locally; it was not exercised live against a third-party site in this step.
+- The stray Vercel project `arena` is pending Cristian's decision.
+- Devpost submission and the Cognizant registry PR stay on hold until Cristian gives final approval.
