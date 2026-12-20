@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium for real bridge protocol test
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run security and federated protocol test suite
+        env:
+          OWC_REQUIRE_BROWSER_TESTS: "1"
+        run: |
+          export OWC_CHROME_PATH="$(node -e "import('playwright').then(p => console.log(p.chromium.executablePath()))")"
+          npm test

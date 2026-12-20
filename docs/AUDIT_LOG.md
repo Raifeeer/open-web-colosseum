@@ -206,3 +206,33 @@ Cristian approved fixing the two bridge wire-format bugs, adding a real bridge-p
 - "Challenge Any Site" catalog parsing is fixed and covered by the browser test locally; it was not exercised live against a third-party site in this step.
 - The stray Vercel project `arena` is pending Cristian's decision.
 - Devpost submission and the Cognizant registry PR stay on hold until Cristian gives final approval.
+
+## 2026-12-19 21:08–21:14 AST — Cleanup + High-priority FRIDAY polish (local commit, pending push approval)
+
+### Cleanup verified earlier (approved by Cristian)
+- Deleted stray Vercel project `arena` (`prj_sMtN3mPcn1nfQF4mdy4gshxIv8C6`, `HTTP 204`).
+- Trashed duplicate `Bitacora_Agentic_Web.md` (`1KzSj8JSVAZcUPynjXGBU0rsfQyEitIkc`) in Google Drive Centro Agéntico.
+
+### High-priority FRIDAY items closed
+1. **Live third-party "Challenge Any Site" proof (headless Chromium against `https://open-web-colosseum.vercel.app`):**
+   - Selected public third-party Open Agentic Web site from `agentic_websites.md`: **Deadline Desk** (`https://deadline-desk-agent.pages.dev`, built by Class-now).
+   - Pasted `https://deadline-desk-agent.pages.dev` into *Challenge Any Agentic Site*, approved its origin in the Per-Origin Consent Modal, and captured the live result.
+   - Observed status: `NO QUOTE ACTION Deadline Desk Assistant (deadline_desk): Cross-origin bridge responded on https://deadline-desk-agent.pages.dev (3 actions), but does not expose generate_quote.`
+   - 0 uncaught JS errors, 0 console errors, 0 XSS, 0 fabricated quotes.
+2. **Fresh production screenshots (`docs/screenshots/`, 1440×900, live HTTPS origins, zero `127.0.0.1`):**
+   - `docs/screenshots/01-arena-live-bout-winner.png` (626 KB) — completed live 3-generation federated bout (winner: Apex Supply at $17,885, `APX-2026-8X-G2R3-G2R37KQC`, 75.2 pt, 9 live cross-origin quotes, 0 blocked leaks, `LIVE LLM` badges).
+   - `docs/screenshots/02-per-origin-consent-modal.png` (216 KB) — Per-Origin Consent Modal listing all 3 live HTTPS vendor origins before any cross-origin call fires.
+   - `docs/screenshots/03a-apex-supply-live.png` (141 KB), `03b-velvet-broker-live.png` (140 KB), `03c-ironclad-vault-live.png` (141 KB) — live production partner catalogs.
+   - `docs/screenshots/04-challenge-third-party-live.png` (211 KB) — live third-party bridge probe against `https://deadline-desk-agent.pages.dev`.
+3. **GitHub Actions CI (`.github/workflows/ci.yml`):**
+   - Runs on `push` and `pull_request` to `main` on `ubuntu-latest` with Node 22, installs Playwright Chromium, sets `OWC_REQUIRE_BROWSER_TESTS=1`, and runs `npm test`.
+4. **Judge-ready, honest `README.md`:**
+   - Added 60-Second Judge Walkthrough, Real-World Impact section, Honesty / Threat Model / AI Disclosure section, embedded fresh production screenshots, and replaced the broken local `conformance/` link with `https://github.com/cognizant-ai-labs/agentic-web` + `npm test`.
+5. **Updated Devpost draft (`docs/DEVPOST_DRAFT.md`):**
+   - Complete submission copy in Cristian Dicen's direct human voice reflecting the live federated bridges, per-origin consent, blocking `sly_data` guard, Neon-backed proxy, third-party proof, and honest simulated-data / AI-tools disclosures.
+
+### Tests
+- `npm test`: **19/19 PASS**, 0 failed, 0 skipped (includes real Chromium bridge wire-format test and Neon quota smoke test).
+
+### Status
+- Committed locally on `main` (author: Cristian Dicen). **Not pushed to GitHub, not redeployed, Devpost not submitted, and Cognizant registry PR not opened** pending Cristian's approval.
