@@ -294,3 +294,7 @@ Note on the test client: the token is bound to the client IP. The verification b
 ### Status
 - **Critical #1 (DeepSeek proxy): final 4 FRIDAY items closed, deployed and verified live on all 4 origins.** Ready to request FRIDAY's final pass through Loki.
 - Devpost submission and the Cognizant registry PR stay on hold until FRIDAY's final pass and Cristian's explicit approval.
+
+## 2026-12-23 AST — Registry PR #292 merged
+
+Note for traceability: the Cognizant registry PR #292 was merged on 2026-12-20. This entry only records that merge in the audit log; no code or production behavior changed.
